@@ -19,8 +19,14 @@ class MainActivity : FlutterActivity() {
         Schedule.ensure(this)
         GreyHours.reconcile(this)
         Sessions.reconcile(this)
-        WatchService.sync(this)
         SharedText.offer(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Not in onCreate: coming back to an app still in memory skips it, and Android may have
+        // stopped the pause watcher in the meantime.
+        WatchService.sync(this)
     }
 
     override fun onNewIntent(intent: Intent) {
