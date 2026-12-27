@@ -9,6 +9,10 @@ network traffic is phone sync through the end-to-end encrypted relay (a Cloudfla
 Worker you deploy yourself, which only ever holds ciphertext), the legacy ADB link
 if you use it, and (optionally) Ollama on localhost. The laptop opens no listening port.
 
+![Dashboard overview: screen time, top time sinks and categories (demo data)](docs/images/dashboard-overview.png)
+
+![Insights tab: wins, warnings and suggestions (demo data)](docs/images/dashboard-insights.png)
+
 **Next goal: Windows.** Many people asked for it, so Windows support is what comes next.
 It is not available yet: today the laptop side runs only on Linux with niri.
 
@@ -208,6 +212,8 @@ default `qwen3:4b-instruct-2507-q4_K_M`). Non-local Ollama URLs are refused.
 | wrong category | `timetrack uncategorized`, edit rules, `timetrack recategorize` |
 
 ## Development
+
+Want to help? Start with [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ```bash
 uv run pytest -q                 # parsers (recorded niri fixture, dumpsys, aw-android), categories, tracker, insights, report
