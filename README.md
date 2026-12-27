@@ -13,6 +13,12 @@ if you use it, and (optionally) Ollama on localhost. The laptop opens no listeni
 
 ![Insights tab: wins, warnings and suggestions (demo data)](docs/images/dashboard-insights.png)
 
+### Phone app (demo data)
+
+| Today | Focus | Pause screen |
+|---|---|---|
+| ![Today screen](docs/images/phone-today.png) | ![Focus screen](docs/images/phone-focus.png) | ![Pause screen](docs/images/phone-pause.png) |
+
 **Next goal: Windows.** Many people asked for it, so Windows support is what comes next.
 It is not available yet: today the laptop side runs only on Linux with niri.
 
