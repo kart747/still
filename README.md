@@ -9,6 +9,9 @@ network traffic is phone sync through the end-to-end encrypted relay (a Cloudfla
 Worker you deploy yourself, which only ever holds ciphertext), the legacy ADB link
 if you use it, and (optionally) Ollama on localhost. The laptop opens no listening port.
 
+**Next goal: Windows.** Many people asked for it, so Windows support is what comes next.
+It is not available yet: today the laptop side runs only on Linux with niri.
+
 Licence: [AGPL-3.0](LICENSE); bundled fonts and animations are listed in
 [`THIRD_PARTY.md`](THIRD_PARTY.md). Research and feature decisions: [`RESEARCH.md`](RESEARCH.md).
 
