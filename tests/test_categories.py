@@ -41,6 +41,7 @@ def test_clean_title_strips_prefix_suffix_and_counters():
     ("laptop", "com.microsoft.VSCode", "main.py - lapse - Visual Studio Code", None, "Work/Code"),
     ("laptop", "kitty", "~/Projects", None, "Work/Code"),
     ("laptop", "electron", "Claude", None, "Work/Code"),
+    ("phone", "com.anthropic.aibo", "Claude Duet", None, "Work/Code"),
     ("laptop", "firefox", "x — Mozilla Firefox", "github.com", "Work/Code"),
     ("laptop", "firefox", "MIT 6.006 Lecture 1 - YouTube — Mozilla Firefox", "youtube.com", "Learning"),
     ("laptop", "firefox", "Python tutorial for beginners - YouTube", "youtube.com", "Learning"),
@@ -79,6 +80,7 @@ def test_unknown_rule_field_is_rejected():
 
 def test_labels():
     assert label_for("phone", "com.instagram.android", "", None, CFG) == "Instagram"
+    assert label_for("phone", "com.anthropic.aibo", "", None, CFG) == "Claude Duet"
     assert label_for("phone", "com.example.coolapp", "", None, CFG) == "Coolapp"
     assert label_for("laptop", "electron", "Claude", None, CFG) == "Claude"
     assert label_for("laptop", "firefox", "x", "github.com", CFG) == "github.com"

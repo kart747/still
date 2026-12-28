@@ -82,6 +82,7 @@ phone:
     org.mozilla.firefox: Firefox
     com.google.android.apps.youtube.music: YouTube Music
     com.anthropic.claude: Claude
+    com.anthropic.aibo: Claude Duet
     com.openai.chatgpt: ChatGPT
     com.samsung.android.messaging: Messages
     com.samsung.android.dialer: Phone

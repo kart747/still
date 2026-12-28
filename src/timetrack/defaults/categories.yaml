@@ -36,7 +36,7 @@ categories:
       - {title: "opencode|OpenCode"}
       - {site: "github\\.com|gitlab\\.com|stackoverflow\\.com|stackexchange\\.com|leetcode\\.com|claude\\.ai|chatgpt\\.com|docs\\.|readthedocs|developer\\.|pypi\\.org|huggingface\\.co|arxiv\\.org|localhost|127\\.0\\.0\\.1|docs\\.google\\.com|overleaf"}
       - {title: "documentation|\\bdocs\\b|API reference"}
-      - {package: "com\\.anthropic\\.claude|com\\.openai\\.chatgpt|com\\.github\\.android|com\\.termux"}
+      - {package: "com\\.anthropic\\.claude|com\\.anthropic\\.aibo|com\\.openai\\.chatgpt|com\\.github\\.android|com\\.termux"}
       - {package: "org\\.documentfoundation\\.libreoffice|com\\.microsoft\\.office\\.|com\\.google\\.android\\.apps\\.docs"}
 
   - name: Communication
