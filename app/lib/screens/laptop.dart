@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -12,11 +10,8 @@ import '../ui/theme.dart';
 
 /// The laptop from the phone: its status, and buttons that send commands over the relay.
 class LaptopScreen extends StatefulWidget {
-  const LaptopScreen({super.key, required this.engine, this.initialText});
+  const LaptopScreen({super.key, required this.engine});
   final Engine engine;
-
-  /// Text shared to the app (Share → still), put in the send box.
-  final String? initialText;
 
   @override
   State<LaptopScreen> createState() => _LaptopScreenState();
@@ -33,9 +28,6 @@ class _LaptopScreenState extends State<LaptopScreen> {
   int? _volume;
   bool? _muted;
   int _tapsOut = 0;
-  List<Outgoing> _outbox = const [];
-  Timer? _outboxTimer;
-  late final TextEditingController _text = TextEditingController(text: widget.initialText ?? '');
 
   static const _offline = 'laptop offline: it hears commands only while awake and online';
   static const _dim = TextStyle(fontSize: 11, color: Mono.dim, letterSpacing: 0.4);
@@ -46,15 +38,6 @@ class _LaptopScreenState extends State<LaptopScreen> {
   void initState() {
     super.initState();
     _load();
-    _checkOutbox();
-    _outboxTimer = Timer.periodic(const Duration(seconds: 1), (_) => _checkOutbox());
-  }
-
-  @override
-  void dispose() {
-    _outboxTimer?.cancel();
-    _text.dispose();
-    super.dispose();
   }
 
   Future<void> _load() async {
@@ -69,29 +52,6 @@ class _LaptopScreenState extends State<LaptopScreen> {
       _snap = s ?? _snap;
       _loaded = true;
     });
-  }
-
-  /// The files on their way; one that left the list without an error has been sent.
-  Future<void> _checkOutbox() async {
-    List<Outgoing> now;
-    try {
-      now = await widget.engine.outbox();
-    } catch (_) {
-      return;
-    }
-    String line(Outgoing o) => '${o.id} ${o.percent} ${o.error}';
-    if (!mounted || now.map(line).join() == _outbox.map(line).join()) return;
-    final left = now.map((o) => o.id).toSet();
-    final sent = [for (final o in _outbox) if (o.error == null && !left.contains(o.id)) o.name];
-    setState(() {
-      _outbox = now;
-      if (sent.isNotEmpty) _msg = 'sent: ${sent.join(', ')}';
-    });
-  }
-
-  Future<void> _removeOutgoing(String id) async {
-    await widget.engine.outboxRemove(id);
-    if (mounted) setState(() => _outbox = [for (final o in _outbox) if (o.id != id) o]);
   }
 
   /// Media and volume: the buttons stay usable, so quick taps in a row all count.
@@ -146,9 +106,7 @@ class _LaptopScreenState extends State<LaptopScreen> {
       msg = r.error != null
           ? 'failed: ${r.error}'
           : r.offline
-              ? r.waits
-                  ? 'laptop asleep: it gets this when it wakes, under Later'
-                  : _offline
+              ? _offline
               : done ?? 'done';
     } catch (e) {
       msg = 'failed: $e';
@@ -339,48 +297,7 @@ class _LaptopScreenState extends State<LaptopScreen> {
               _btn('volume-up', 'vol +', () => _tap('volume', const {'action': 'up'})),
             ]),
           ], trailing: (_volume ?? l?.volume) == null ? null : _volumeLevel((_volume ?? l?.volume)!, _muted ?? l?.muted ?? false)),
-          _section('SEND TO LAPTOP', [
-            TextField(
-              key: const Key('send-text'),
-              controller: _text,
-              minLines: 1,
-              maxLines: 4,
-              maxLength: 10000,
-              style: const TextStyle(color: Mono.text, fontSize: 13),
-              decoration: const InputDecoration(
-                hintText: 'text or a link: copied there, links open',
-                hintStyle: TextStyle(color: Mono.dim),
-                counterText: '',
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.zero, borderSide: BorderSide(color: Mono.border)),
-                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.zero, borderSide: BorderSide(color: Mono.white)),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(children: [
-              _btn('send', 'open on laptop', () {
-                final t = _text.text.trim();
-                if (t.isEmpty) return;
-                _run(() => widget.engine.sendText(t), 'sent: copied on the laptop');
-              }, filled: true),
-              _btn('save-later', 'save for later', () {
-                final t = _text.text.trim();
-                if (t.isEmpty) return;
-                _send('later_add', {'text': t}, 'saved for later on the laptop');
-              }),
-            ]),
-            for (final o in _outbox)
-              Row(key: Key('outgoing-${o.id}'), children: [
-                Expanded(
-                  child: Text(o.error == null ? '${o.name} · ${o.percent}%' : '${o.name}: ${o.error}',
-                      maxLines: 2, overflow: TextOverflow.ellipsis, style: _mid),
-                ),
-                TextButton(
-                  key: Key('outgoing-remove-${o.id}'),
-                  onPressed: () => _removeOutgoing(o.id),
-                  child: Text(o.error == null ? 'cancel' : 'remove'),
-                ),
-              ]),
-            const SizedBox(height: 8),
+          _section('CLIPBOARD', [
             Row(children: [
               _btn('clip-get', 'get laptop clipboard', () => _send('clip_get', const {}, 'clipboard fetched')),
             ]),
@@ -402,7 +319,7 @@ class _LaptopScreenState extends State<LaptopScreen> {
                 ]),
               ),
             ],
-          ], trailing: const Text('files: Share → Send to laptop', style: _dim)),
+          ]),
           if (s?.later != null) _later(s!.later!, now),
           _section('POWER', [
             Row(children: [
