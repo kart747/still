@@ -7,7 +7,14 @@ The contract between the phone app, the relay (`relay/`) and the laptop client
 
 - **Blob framing:** `0x01 || nonce(12 bytes) || ChaCha20-Poly1305(key, nonce, plaintext, aad)` (ciphertext includes the 16-byte tag).
 - **AAD** (UTF-8): `"{mailbox_id}|up|{seq}"`, `"{mailbox_id}|cmd|{seq}"`, `"{mailbox_id}|down|ack"`, `"{mailbox_id}|down|snapshot"`.
-- **Plaintext:** always gzip-compressed bytes.
+- **Plaintext:** always gzip-compressed bytes, except the pieces of a file in a `box` (below), which are sealed as they are.
+- **Box** (files and text, both ways): a transfer has a random id (32 lowercase hex) and goes to `laptop` or `phone`.
+  AAD: `"{mailbox_id}|box|{to}/{id}/{part}"`. Parts 1..n are the file cut every 1,000,000 bytes; part 0 is the manifest,
+  gzip JSON, written last: `{"v":1,"kind":"file","name","size","parts","sha256","sent_ms"}` (`sha256` is lowercase hex of
+  the whole file; an empty file has 0 parts) or `{"v":1,"kind":"text","text","sent_ms"}` (≤ 10,000 chars). Files are
+  ≤ 100 MiB. The receiver treats the name as untrusted, checks size and hash, remembers the id so a lost delete does not
+  deliver twice, then deletes the transfer. A transfer it can never read is dropped with a notification.
+  `box_sample.json` (from `gen_box_sample.py`) is one file and one text for the phone, sealed by the laptop.
 - **Upload payload** (gunzipped, UTF-8 text): line 1 is header JSON `{"v":1,"device":"SM-S928B","now_ms":<int>,"installed":{"<pkg>":<first_install_ms>|null}}`; following lines are event lines `time=<ms> type=<TYPE> package=<pkg>[ class=<cls>][ instanceId=<id>]`. `now_ms` is how far the events are complete: the laptop counts an app still open after the last event up to `now_ms`. Only the batch holding the newest events may send the collection time; an earlier piece of a split backlog sends the time of its own last event.
 - **Command payload** (phone → laptop, gzip JSON): `{"v":1,"cmd":"<name>","args":{...},"sent_ms":<int>}`; `seq` is
   the phone's clock in ms. Names: `screen_off`, `screen_on`, `lock`, `sleep`, `media` (`args.action`:
@@ -79,10 +86,14 @@ The contract between the phone app, the relay (`relay/`) and the laptop client
   | `PUT /v1/m/{id}/down/{ack\|snapshot}` body = blob | `200`, `ETag: "<hex>"` |
   | `GET /v1/m/{id}/down/{ack\|snapshot}` (`If-None-Match` honoured) | `200` blob + `ETag`, `304`, or `404` if never written |
   | `POST /v1/m/{id}/refresh` | `202`; sends `{"t":"refresh"}` to connected sockets |
-  | `GET /v1/m/{id}/ws` with `Upgrade: websocket` | `101`; server sends `{"t":"up","seq":n}` on each new up-blob and `{"t":"cmd","seq":n}` on each new command |
+  | `GET /v1/m/{id}/ws` with `Upgrade: websocket` | `101`; server sends `{"t":"up","seq":n}` on each new up-blob and `{"t":"cmd","seq":n}` on each new command, `{"t":"box","to":"laptop"}` on each complete transfer |
   | `PUT /v1/m/{id}/cmd/{seq}` body = blob | `201 {"listeners":n}` (sockets told; `0` = laptop offline), `200` same seq already there, `413` > 64 KB, `429` ≥ 100 waiting |
   | `GET /v1/m/{id}/cmd?after={seq}` | `200 {"items":[{"seq":n,"data":"<base64>"}]}`, oldest first; commands older than 10 min are gone |
   | `DELETE /v1/m/{id}/cmd/{seq}` | `204` |
+  | `PUT /v1/m/{id}/box/{laptop\|phone}/{transfer}/{part}` body = blob | `201 {"listeners":n}` (sockets told, only for part 0), `200` same part already there, `413` > 1 MB, `507` ≥ 500 MB waiting |
+  | `GET /v1/m/{id}/box/{to}` | `200 {"ids":["…"]}`: transfers with a part 0, oldest first; gone 7 days after their newest part |
+  | `GET /v1/m/{id}/box/{to}/{transfer}/{part}` | `200` blob or `404` |
+  | `DELETE /v1/m/{id}/box/{to}/{transfer}` | `204` |
   | bad/missing token on any `/v1/m/` route | `401` |
 
   A `GET .../up` page may be shorter than `limit` (it holds about 8 MB of blobs at most), so clients
