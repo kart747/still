@@ -13,7 +13,7 @@ object SharedText {
         if (!text.isNullOrBlank()) pending = text
     }
 
-    /** Files were just shared: the UI shows the LAPTOP tab, where they are listed. */
+    /** Files were just shared: the UI shows the CHAT tab, where they are listed. */
     @Volatile var filesShared = false
 
     fun takeFilesShared(): Boolean = filesShared.also { filesShared = false }

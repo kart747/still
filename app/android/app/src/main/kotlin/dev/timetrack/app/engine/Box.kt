@@ -66,9 +66,9 @@ object Box {
     }
 
     /** Sends text; returns how many laptops were listening (0 = it waits there). */
-    fun sendText(relay: Relay, info: PairingInfo, text: String, nowMs: Long): Int {
+    fun sendText(relay: Relay, info: PairingInfo, text: String, nowMs: Long, id: String = newId()): Int {
         if (text.isBlank() || text.length > TEXT_MAX) throw BoxException("text must be 1 to 10,000 characters")
-        return putManifest(relay, info, newId(), JSONObject().put("kind", "text").put("text", text), nowMs)
+        return putManifest(relay, info, id, JSONObject().put("kind", "text").put("text", text), nowMs)
     }
 
     /** A plain file name: no folders, control or Windows-forbidden characters, never hidden. */
@@ -139,14 +139,16 @@ class Outbox(private val dir: File, private val clock: () -> Long = System::curr
      * goes on with the next; an IOException (no network, relay busy) stops for a later try.
      */
     fun sendAll(relay: Relay, info: PairingInfo, stopped: () -> Boolean = { false },
-                progress: (Outgoing) -> Unit = {}, failed: (Outgoing) -> Unit = {}): List<Outgoing> = synchronized(sending) {
+                progress: (Outgoing) -> Unit = {}, failed: (Outgoing) -> Unit = {},
+                delivered: (Outgoing) -> Unit = {}): List<Outgoing> = synchronized(sending) {
         dir.listFiles { f -> f.name.endsWith(".tmp") && clock() - f.lastModified() > DAY_MS }?.forEach { it.deleteRecursively() }
         val sent = ArrayList<Outgoing>()
+        fun done(o: Outgoing) { sent += o; delivered(o) }
         for ((id, m) in entries()) {
             if (m.has("error")) continue
             try {
                 if (!sendOne(relay, info, id, m, stopped, progress)) return sent
-                if (File(dir, id).exists()) sent += outgoing(id, m) // gone: removed from the list meanwhile
+                if (File(dir, id).exists()) done(outgoing(id, m)) // gone: removed from the list meanwhile
                 File(dir, id).deleteRecursively()
             } catch (e: BoxException) {
                 m.put("error", e.message)
