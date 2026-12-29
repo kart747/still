@@ -15,7 +15,8 @@ from .. import config as cfgmod
 from ..sites import clean_title, is_short_form, label_for, project_for
 
 COLUMNS = ["id", "start", "end", "dur", "device", "app_id", "title", "page", "site", "category",
-           "score", "afk", "detail", "label", "source", "day", "hour", "weekday", "short_form", "project"]
+           "score", "afk", "detail", "label", "source", "day", "hour", "weekday", "short_form", "project",
+           "start_ts", "end_ts"]
 
 
 @cache
@@ -88,7 +89,7 @@ def load(conn: sqlite3.Connection, start: datetime, end: datetime, *, include_af
     df["day"] = shifted.dt.date
     df["hour"] = df["start"].dt.hour
     df["weekday"] = df["start"].dt.day_of_week
-    return df[COLUMNS + ["start_ts", "end_ts"]].reset_index(drop=True)
+    return df[COLUMNS].reset_index(drop=True)
 
 
 def load_phone_events(conn: sqlite3.Connection, start: datetime, end: datetime,
