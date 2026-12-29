@@ -48,6 +48,18 @@ CREATE TABLE IF NOT EXISTS later (                -- "save for later" items, mos
     added_at  REAL NOT NULL,
     done_at   REAL                                 -- NULL while still waiting
 );
+
+CREATE TABLE IF NOT EXISTS chat (                 -- what went between phone and laptop, newest 500
+    id        INTEGER PRIMARY KEY,
+    transfer  TEXT NOT NULL UNIQUE,                -- its id on the relay
+    mine      INTEGER NOT NULL,                    -- 1 = sent from this laptop
+    kind      TEXT NOT NULL,                       -- 'text' | 'file'
+    body      TEXT NOT NULL,                       -- the text, or the file's name
+    path      TEXT,                                -- where a received file was saved
+    size      INTEGER,
+    at        REAL NOT NULL,
+    received  INTEGER NOT NULL DEFAULT 0           -- the other device has it
+);
 """
 
 
@@ -175,6 +187,37 @@ def fetch_sessions(conn: sqlite3.Connection, start: float, end: float,
         sql += " AND device=?"
         args.append(device)
     return conn.execute(sql + " ORDER BY start_ts", args).fetchall()
+
+
+# ---- chat ---------------------------------------------------------------------
+CHAT_KEEP = 500
+
+
+def add_chat(conn: sqlite3.Connection, transfer: str, kind: str, body: str, now: float, *, mine: bool,
+             path: str | None = None, size: int | None = None) -> None:
+    with conn:
+        conn.execute("INSERT OR IGNORE INTO chat (transfer, mine, kind, body, path, size, at, received) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (transfer, mine, kind, body, path, size, now, not mine))
+        conn.execute("DELETE FROM chat WHERE id <= (SELECT MAX(id) FROM chat) - ?", (CHAT_KEEP,))
+
+
+def chat(conn: sqlite3.Connection, limit: int = 100) -> list[sqlite3.Row]:
+    """The newest entries, oldest first."""
+    return conn.execute("SELECT * FROM chat ORDER BY id DESC LIMIT ?", (limit,)).fetchall()[::-1]
+
+
+def chat_waiting(conn: sqlite3.Connection) -> list[str]:
+    return [r[0] for r in conn.execute("SELECT transfer FROM chat WHERE mine AND NOT received")]
+
+
+def chat_received(conn: sqlite3.Connection, transfers: list[str]) -> None:
+    with conn:
+        conn.executemany("UPDATE chat SET received=1 WHERE transfer=?", [(t,) for t in transfers])
+
+
+def chat_remove(conn: sqlite3.Connection, item_id: int) -> None:
+    with conn:
+        conn.execute("DELETE FROM chat WHERE id=?", (item_id,))
 
 
 # ---- later --------------------------------------------------------------------

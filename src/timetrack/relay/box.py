@@ -79,8 +79,11 @@ def _put(client, to: str, transfer: str, part: int, blob: bytes, sleep: Callable
 
 def send_stream(client, rc: pairing.RelayConfig, f: BinaryIO, name: str, *, to: str = "phone",
                 progress: Callable[[int], None] | None = None,
-                sleep: Callable[[float], None] = time.sleep) -> int:
-    """Send an open file; returns its size. A failed send leaves nothing behind on the relay."""
+                sleep: Callable[[float], None] = time.sleep, conn: sqlite3.Connection | None = None) -> int:
+    """Send an open file; returns its size. A failed send leaves nothing behind on the relay.
+
+    With `conn` it is added to the chat history.
+    """
     transfer, digest, size, part = secrets.token_hex(16), hashlib.sha256(), 0, 0
     try:
         while piece := f.read(PIECE):
@@ -101,6 +104,8 @@ def send_stream(client, rc: pairing.RelayConfig, f: BinaryIO, name: str, *, to: 
             except RelayError:
                 pass                    # it expires on the relay after 7 days
         raise
+    if conn is not None:
+        db.add_chat(conn, transfer, "file", name, time.time(), mine=True, size=size)
     return size
 
 
@@ -114,12 +119,23 @@ def send_file(client, rc: pairing.RelayConfig, path: Path, **kw) -> int:
 
 
 def send_text(client, rc: pairing.RelayConfig, text: str, *, to: str = "phone",
-              sleep: Callable[[float], None] = time.sleep) -> None:
+              sleep: Callable[[float], None] = time.sleep, conn: sqlite3.Connection | None = None) -> None:
     if not text.strip():
         raise BoxError("nothing to send")
     if len(text) > remote.TEXT_MAX:
         raise BoxError(f"text is over {remote.TEXT_MAX:,} characters: send it as a file")
-    _put_manifest(client, rc, to, secrets.token_hex(16), {"kind": "text", "text": text}, sleep)
+    transfer = secrets.token_hex(16)
+    _put_manifest(client, rc, to, transfer, {"kind": "text", "text": text}, sleep)
+    if conn is not None:
+        db.add_chat(conn, transfer, "text", text, time.time(), mine=True)
+
+
+def check_received(conn: sqlite3.Connection, client) -> None:
+    """Mark what the phone has taken: the relay no longer holds it."""
+    waiting = db.chat_waiting(conn)
+    if waiting:
+        held = set(client.list_box("phone"))
+        db.chat_received(conn, [t for t in waiting if t not in held])
 
 
 def _put_manifest(client, rc: pairing.RelayConfig, to: str, transfer: str, m: dict, sleep) -> None:
@@ -279,6 +295,9 @@ def receive(conn: sqlite3.Connection, client, rc: pairing.RelayConfig, cfg: dict
                 continue
             # recorded before anything visible happens, so a crash never delivers it twice
             db.set_meta(conn, "box_done", " ".join([*_done(conn), transfer][-DONE_KEEP:]))
+            if item:
+                db.add_chat(conn, transfer, item.kind, m["text"] if item.kind == "text" else item.name, time.time(),
+                            mine=False, path=str(item.path) if item.path else None, size=m.get("size"))
             if item and item.kind == "text":
                 _receive_text(conn, m, now_ms if now_ms is not None else int(time.time() * 1000), run)
             elif item:

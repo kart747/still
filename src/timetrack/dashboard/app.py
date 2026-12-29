@@ -19,8 +19,8 @@ from timetrack.categories import (
     uncategorized_items,
 )
 from timetrack.dashboard import bits
+from timetrack.dashboard import chat as chat_tab
 from timetrack.dashboard import later as later_tab
-from timetrack.dashboard import send as send_tab
 from timetrack.insights import data
 from timetrack.insights.engine import WEEKDAYS, analyze, short_form, worst_window
 from timetrack.insights.metrics import fmt_dur
@@ -76,12 +76,12 @@ if df.empty:
     st.markdown("#### Later")
     later_tab.render(st, conn())
     if not DEMO:
-        st.markdown("#### Send to phone")
-        send_tab.render(st)
+        st.markdown("#### Chat")
+        chat_tab.render(st, conn)
     st.stop()
 
 tabs = st.tabs(["Overview", "Timeline", "Trends", "Heatmap", "Focus", "Insights", "Goals", "Fix categories",
-                "Later", "Send"])
+                "Later", "Chat"])
 
 # ------------------------------------------------------------------ overview
 with tabs[0]:
@@ -383,9 +383,9 @@ with tabs[7]:
 with tabs[8]:
     later_tab.render(st, conn())
 
-# ------------------------------------------------------------------ send
+# ------------------------------------------------------------------ chat
 with tabs[9]:
     if DEMO:
         st.info("Sending is off in the demo.")
     else:
-        send_tab.render(st)
+        chat_tab.render(st, conn)
