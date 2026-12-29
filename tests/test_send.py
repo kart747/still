@@ -107,6 +107,6 @@ def test_box_notices_wake_only_the_box_worker(tmp_path):
         assert not svc.box_wake.is_set() and not svc.wake.is_set()
         svc.on_notice('{"t":"box","to":"laptop"}')
         assert svc.box_wake.is_set() and not svc.wake.is_set()
-        svc.on_notice('{"t":"cmd","seq":1}')
+        svc.on_notice('{"t":"up","seq":1}')
         assert svc.wake.is_set() and svc.publish_wanted
     asyncio.run(check())

@@ -10,6 +10,7 @@ from timetrack.relay import crypto, pairing, remote
 
 MAILBOX = "ab" * 16
 KEY = bytes(range(32))
+REAL_RUNNER = remote.default_runner         # conftest swaps it for a dummy in every test
 NOW_MS = 1_797_100_000_000
 
 
@@ -122,7 +123,7 @@ def test_process_commands_reads_runs_and_deletes(conn, rc):
     relay = FakeRelay(MAILBOX)
     relay.cmd = {5: blob(5, cmd("screen_off")), 6: b"\x01garbage", 7: blob(7, cmd("lock"), key=bytes(32))}
     run = Runner()
-    assert remote.process_commands(conn, relay, rc, run, now_ms=NOW_MS) == 1
+    assert remote.process_commands(conn, relay, rc, run, now_ms=NOW_MS) == ["screen_off"]
     assert run.calls == [(["niri", "msg", "action", "power-off-monitors"], None)]
     assert relay.cmd == {}
 
@@ -273,3 +274,25 @@ def test_chill_and_focus_end_each_other(conn):
     assert meta(conn, "focus_until") == ""            # chilling ends the laptop's session
     remote.handle(conn, 3, cmd("focus_start", {"minutes": 25}, sent_ms=NOW_MS + 2000), NOW_MS + 2000, Runner())
     assert meta(conn, "chill_until") == ""            # and a new session ends the chill
+
+
+@pytest.mark.parametrize("name,args", [("media", {"action": "play_pause"}), ("volume", {"action": "up"})])
+def test_old_media_and_volume_taps_do_not_replay(conn, name, args):
+    """Three taps made while the laptop slept must not pause, play and pause it on waking."""
+    run = Runner()
+    assert remote.handle(conn, 1, cmd(name, args, sent_ms=NOW_MS - 16_000), NOW_MS, run) is False
+    assert run.calls == []
+    assert remote.handle(conn, 2, cmd(name, args, sent_ms=NOW_MS - 5_000), NOW_MS, run) is True
+
+
+def test_copying_does_not_wait_for_the_clipboard_owner(tmp_path, monkeypatch):
+    """wl-copy leaves a child holding its output open for as long as the text is on the clipboard."""
+    import time
+    fake = tmp_path / "wl-copy"
+    fake.write_text(f"#!/bin/sh\ncat > {tmp_path}/got\nsleep 4 &\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+    start = time.monotonic()
+    assert REAL_RUNNER(["wl-copy"], "hi") == (True, "")
+    assert time.monotonic() - start < 2
+    assert (tmp_path / "got").read_text() == "hi"

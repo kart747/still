@@ -352,3 +352,37 @@ def test_awake_since_survives_a_manual_refresh(rc, conn, cfg, monkeypatch, tmp_p
     service.sync_round(tmp_path / "t.db", cfg=cfg)            # `timetrack refresh` knows no wake time
     snap = json.loads(crypto.open_gz(KEY, crypto.aad(MAILBOX, "down", "snapshot"), relay.down["snapshot"]))
     assert snap["laptop"]["awake_since"] == 1_797_000_000_000
+
+
+def put_cmd(relay, seq, name, args=None):
+    import time as _t
+    body = json.dumps({"v": 1, "cmd": name, "args": args or {}, "sent_ms": int(_t.time() * 1000)}).encode()
+    relay.cmd[seq] = crypto.seal_gz(KEY, crypto.aad(MAILBOX, "cmd", seq), body)
+
+
+def test_a_command_answers_without_rebuilding_the_statistics(rc, conn, cfg, monkeypatch, tmp_path):
+    relay = FakeRelay(MAILBOX)
+    monkeypatch.setattr(service, "RelayClient", lambda *a, **k: relay)
+    monkeypatch.setattr(service.remote, "default_runner", lambda argv, stdin=None: (True, ""))
+    service.sync_round(tmp_path / "t.db", cfg=cfg)
+    before = relay.etags["snapshot"]
+
+    def slow(*a):
+        raise AssertionError("rebuilt")
+    monkeypatch.setattr(service, "build_snapshot", slow)
+    put_cmd(relay, 7, "screen_off")
+    assert service.command_round(tmp_path / "t.db") == (1, False)
+    assert relay.etags["snapshot"] != before
+    snap = json.loads(crypto.open_gz(KEY, crypto.aad(MAILBOX, "down", "snapshot"), relay.down["snapshot"]))
+    assert snap["laptop"]["screen"] == "off" and "today" in snap
+    put_cmd(relay, 8, "later_add", {"text": "x"})               # changes the statistics part: needs a full one
+    assert service.command_round(tmp_path / "t.db") == (1, True)
+    assert service.command_round(tmp_path / "t.db") == (0, False)
+
+
+def test_command_notices_do_not_wake_the_slow_worker(tmp_path):
+    async def check():
+        svc = service._Service(tmp_path / "t.db", cfgmod.config())
+        svc.on_notice('{"t":"cmd","seq":1}')
+        assert svc.cmd_wake.is_set() and not svc.wake.is_set()
+    asyncio.run(check())

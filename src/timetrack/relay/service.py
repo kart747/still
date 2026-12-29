@@ -153,6 +153,7 @@ def retry_quarantined(conn: sqlite3.Connection, rc: pairing.RelayConfig, cfg: di
 def publish_snapshot(conn: sqlite3.Connection, client: RelayClient, rc: pairing.RelayConfig, cfg: dict,
                      awake_since: float | None = None) -> None:
     snap = build_snapshot(conn, cfg)
+    _last_snapshot[rc.mailbox_id] = snap
     # the listener knows when the laptop woke; a manual refresh reuses what it last recorded
     if awake_since:
         db.set_meta(conn, "relay_awake_since", str(awake_since))
@@ -164,6 +165,44 @@ def publish_snapshot(conn: sqlite3.Connection, client: RelayClient, rc: pairing.
     client.put_down("snapshot", seal_gz(rc.key, aad(rc.mailbox_id, "down", "snapshot"), body))
     now = time.time()
     _set_meta(conn, relay_last_publish=now, relay_last_ok=now)
+
+
+_last_snapshot: dict[str, dict] = {}        # by mailbox: what publish_status sends again
+
+
+def publish_status(conn: sqlite3.Connection, client: RelayClient, rc: pairing.RelayConfig) -> bool:
+    """Publish the last snapshot again with a fresh `laptop` part; False if there is none yet.
+
+    Building the statistics takes seconds on a full database, and a tap on "pause" must not wait for it.
+    """
+    snap = _last_snapshot.get(rc.mailbox_id)
+    if snap is None:
+        return False
+    awake = _meta_ts(conn, "relay_awake_since")
+    laptop = remote.status(conn, int(time.time() * 1000), awake_since_ms=int(awake * 1000) if awake else None)
+    body = json.dumps(snap | {"laptop": laptop}, separators=(",", ":")).encode()
+    client.put_down("snapshot", seal_gz(rc.key, aad(rc.mailbox_id, "down", "snapshot"), body))
+    return True
+
+
+def command_round(db_path: Path | str) -> tuple[int, bool]:
+    """Run the phone's waiting commands and answer at once: (how many ran, a full publish is needed)."""
+    rc = pairing.load()
+    if rc is None:
+        raise NotPaired("not paired: run `timetrack pair`")
+    conn = db.connect(db_path)
+    client = RelayClient(rc.relay_url, rc.mailbox_id, rc.token)
+    try:
+        ran = remote.process_commands(conn, client, rc)
+        if not ran:
+            return 0, False
+        if "media" in ran:
+            time.sleep(0.2)                 # players take a moment to report the new state
+        answered = publish_status(conn, client, rc)
+        return len(ran), not answered or any(name in remote.DB_CMDS for name in ran)
+    finally:
+        client.close()
+        conn.close()
 
 
 def sync_round(db_path: Path | str, *, publish: bool = True, cfg: dict | None = None,
@@ -184,9 +223,9 @@ def sync_round(db_path: Path | str, *, publish: bool = True, cfg: dict | None = 
             ran = remote.process_commands(conn, client, rc)
         except RelayError as e:
             log.warning("could not read commands: %s", e)
-            ran = 0
+            ran = []
         n = process_pending(conn, client, rc, cfg)
-        publish = publish or n > 0 or ran > 0
+        publish = publish or n > 0 or bool(ran)
         if publish:
             publish_snapshot(conn, client, rc, cfg, awake_since)
         return n, publish
@@ -305,6 +344,7 @@ class _Service:
         self.db_path, self.cfg, self.rel = db_path, cfg, settings(cfg)
         self.wake = asyncio.Event()
         self.box_wake = asyncio.Event()
+        self.cmd_wake = asyncio.Event()
         self.publish_wanted = False
         self.ws = None
         self.paired_as: tuple | None = None
@@ -316,9 +356,10 @@ class _Service:
         self.publish_wanted |= publish
         self.wake.set()
         self.box_wake.set()
+        self.cmd_wake.set()
 
     def on_notice(self, message: str | bytes) -> None:
-        """{"t":"up"}, {"t":"refresh"} or {"t":"cmd"}: a sync round. {"t":"box"}: only a transfer waits."""
+        """{"t":"up"} or {"t":"refresh"}: a sync round. {"t":"cmd"} and {"t":"box"} have quick workers."""
         try:
             notice = json.loads(message)
         except ValueError:
@@ -326,8 +367,28 @@ class _Service:
         if isinstance(notice, dict) and notice.get("t") == "box":
             if notice.get("to") != "phone":
                 self.box_wake.set()
+        elif isinstance(notice, dict) and notice.get("t") == "cmd":
+            self.cmd_wake.set()
         else:
             self.poke()
+
+    async def cmd_worker(self) -> None:
+        """Runs commands apart from the sync rounds, which can take seconds."""
+        while True:
+            await self.cmd_wake.wait()
+            self.cmd_wake.clear()
+            try:
+                _, full = await asyncio.to_thread(command_round, self.db_path)
+            except NotPaired:
+                pass                        # the sync worker says so
+            except (RelayError, ValueError, OSError, sqlite3.Error) as e:
+                log.warning("running commands failed: %s", e)
+            except Exception:
+                log.exception("running commands failed")
+            else:
+                if full:
+                    self.publish_wanted = True
+                    self.wake.set()
 
     async def box_worker(self) -> None:
         """Receives files apart from the sync rounds, so a big one never holds up a "lock" command."""
@@ -446,6 +507,7 @@ async def run(db_path: Path | str | None = None) -> None:
     svc = _Service(Path(db_path or cfgmod.db_path()), cfg)
     async with asyncio.TaskGroup() as tg:
         tg.create_task(svc.worker())
+        tg.create_task(svc.cmd_worker())
         tg.create_task(svc.box_worker())
         tg.create_task(svc.ticker())
         tg.create_task(svc.connect_loop())
