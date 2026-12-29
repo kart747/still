@@ -20,6 +20,7 @@ from timetrack.categories import (
 )
 from timetrack.dashboard import bits
 from timetrack.dashboard import later as later_tab
+from timetrack.dashboard import send as send_tab
 from timetrack.insights import data
 from timetrack.insights.engine import WEEKDAYS, analyze, short_form, worst_window
 from timetrack.insights.metrics import fmt_dur
@@ -74,10 +75,13 @@ if df.empty:
             "For a tour, run `timetrack demo` and open `timetrack dashboard --demo`.")
     st.markdown("#### Later")
     later_tab.render(st, conn())
+    if not DEMO:
+        st.markdown("#### Send to phone")
+        send_tab.render(st)
     st.stop()
 
 tabs = st.tabs(["Overview", "Timeline", "Trends", "Heatmap", "Focus", "Insights", "Goals", "Fix categories",
-                "Later"])
+                "Later", "Send"])
 
 # ------------------------------------------------------------------ overview
 with tabs[0]:
@@ -378,3 +382,10 @@ with tabs[7]:
 # ------------------------------------------------------------------ later
 with tabs[8]:
     later_tab.render(st, conn())
+
+# ------------------------------------------------------------------ send
+with tabs[9]:
+    if DEMO:
+        st.info("Sending is off in the demo.")
+    else:
+        send_tab.render(st)

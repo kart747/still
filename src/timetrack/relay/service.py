@@ -23,7 +23,7 @@ import websockets
 from .. import config as cfgmod
 from .. import db
 from ..phone.ingest import IngestError, ingest_text
-from . import pairing, remote
+from . import box, pairing, remote
 from .client import RelayClient, RelayError
 from .crypto import CryptoError, aad, open_gz, seal_gz
 from .snapshot import build_snapshot
@@ -195,6 +195,20 @@ def sync_round(db_path: Path | str, *, publish: bool = True, cfg: dict | None = 
         conn.close()
 
 
+def receive_round(db_path: Path | str, cfg: dict | None = None) -> int:
+    """Receive the files and text the phone sent; returns how many arrived."""
+    rc = pairing.load()
+    if rc is None:
+        raise NotPaired("not paired: run `timetrack pair`")
+    conn = db.connect(db_path)
+    client = RelayClient(rc.relay_url, rc.mailbox_id, rc.token)
+    try:
+        return len(box.receive(conn, client, rc, cfg or cfgmod.config()))
+    finally:
+        client.close()
+        conn.close()
+
+
 @dataclass
 class Alert:
     key: str
@@ -290,6 +304,7 @@ class _Service:
     def __init__(self, db_path: Path, cfg: dict):
         self.db_path, self.cfg, self.rel = db_path, cfg, settings(cfg)
         self.wake = asyncio.Event()
+        self.box_wake = asyncio.Event()
         self.publish_wanted = False
         self.ws = None
         self.paired_as: tuple | None = None
@@ -300,6 +315,36 @@ class _Service:
     def poke(self, publish: bool = True) -> None:
         self.publish_wanted |= publish
         self.wake.set()
+        self.box_wake.set()
+
+    def on_notice(self, message: str | bytes) -> None:
+        """{"t":"up"}, {"t":"refresh"} or {"t":"cmd"}: a sync round. {"t":"box"}: only a transfer waits."""
+        try:
+            notice = json.loads(message)
+        except ValueError:
+            notice = None
+        if isinstance(notice, dict) and notice.get("t") == "box":
+            if notice.get("to") != "phone":
+                self.box_wake.set()
+        else:
+            self.poke()
+
+    async def box_worker(self) -> None:
+        """Receives files apart from the sync rounds, so a big one never holds up a "lock" command."""
+        while True:
+            await self.box_wake.wait()
+            self.box_wake.clear()
+            try:
+                n = await asyncio.to_thread(receive_round, self.db_path, self.cfg)
+            except NotPaired:
+                pass                        # the sync worker says so
+            except (RelayError, ValueError, OSError, sqlite3.Error) as e:
+                log.warning("receiving from the phone failed: %s", e)
+            except Exception:
+                log.exception("receiving from the phone failed")
+            else:
+                if n:
+                    log.info("received %d item(s) from the phone", n)
 
     async def worker(self) -> None:
         """Runs rounds one at a time; pokes that arrive meanwhile fold into one more round."""
@@ -374,8 +419,8 @@ class _Service:
                     self.ws, self.paired_as, connected_at = ws, _identity(rc), time.monotonic()
                     log.info("connected to the relay")
                     self.poke()
-                    async for _ in ws:            # {"t":"up"}, {"t":"refresh"} or {"t":"cmd"}: a round each
-                        self.poke()
+                    async for message in ws:
+                        self.on_notice(message)
             except (OSError, TimeoutError, websockets.exceptions.WebSocketException) as e:
                 log.warning("relay socket: %s: %s", type(e).__name__, e)
             finally:
@@ -401,5 +446,6 @@ async def run(db_path: Path | str | None = None) -> None:
     svc = _Service(Path(db_path or cfgmod.db_path()), cfg)
     async with asyncio.TaskGroup() as tg:
         tg.create_task(svc.worker())
+        tg.create_task(svc.box_worker())
         tg.create_task(svc.ticker())
         tg.create_task(svc.connect_loop())

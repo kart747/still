@@ -431,16 +431,55 @@ def refresh():
     from .relay.client import RelayError
     try:
         n, _ = service.sync_round(cfgmod.db_path(_state["demo"]), publish=True)
+        got = service.receive_round(cfgmod.db_path(_state["demo"]))
     except service.NotPaired as e:
         console.print(f"[red]{escape(str(e))}[/]")
         raise typer.Exit(1)
     except (RelayError, ValueError) as e:
         console.print(f"[red]refresh failed:[/] {escape(str(e))}")
         raise typer.Exit(1)
-    console.print(f"{n} upload{'' if n == 1 else 's'} ingested, snapshot published")
+    console.print(f"{n} upload{'' if n == 1 else 's'} ingested, snapshot published"
+                  + (f", {got} received from the phone" if got else ""))
     stuck = service.quarantined(_conn())
     if stuck:
         console.print(f"[yellow]quarantined uploads: {len(stuck)}[/] (run `timetrack relay retry`)")
+
+
+def _looks_like_path(item: str) -> bool:
+    """A lone word such as `photo.jpg` or `~/notes`: more likely a mistyped file than a message."""
+    return not any(c.isspace() for c in item) and "://" not in item and (
+        item.startswith(("~", ".", "/")) or bool(Path(item).suffix))
+
+
+@app.command("send")
+def send_cmd(items: Annotated[list[str], typer.Argument(help="Files, or the text or link to send")],
+             text: Annotated[bool, typer.Option("--text", help="Send the words as text even if they name a file")] = False):
+    """Send files, text or a link to the phone. They wait up to 7 days if it is off."""
+    from .relay import box, pairing
+    from .relay.client import RelayClient, RelayError
+    files = [] if text else [p for p in (Path(i).expanduser() for i in items) if p.exists()]
+    missing = [i for i in items if not Path(i).expanduser().exists()]
+    if not text and missing and (files or (len(items) == 1 and _looks_like_path(items[0]))):
+        console.print(f"[red]no such file:[/] {escape(', '.join(missing))} (use --text to send it as text)")
+        raise typer.Exit(1)
+    try:
+        rc = pairing.load()
+        if rc is None:
+            raise ValueError("not paired: run `timetrack pair`")
+        client = RelayClient(rc.relay_url, rc.mailbox_id, rc.token)
+        try:
+            for path in files:
+                size = box.send_file(client, rc, path)
+                console.print(f"sent {escape(path.name)} ({box.human_size(size)})")
+            if not files:
+                box.send_text(client, rc, " ".join(items))
+                console.print("sent as text")
+        finally:
+            client.close()
+    except (box.BoxError, RelayError, ValueError, OSError) as e:
+        console.print(f"[red]send failed:[/] {escape(str(e))}")
+        raise typer.Exit(1)
+    console.print("It arrives in seconds with the phone app open, otherwise at its next sync (about 15 min).")
 
 
 # ---------------------------------------------------------------- focus / bar
