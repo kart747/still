@@ -12,6 +12,15 @@ The project has three parts. Follow the setup instructions for the part you want
 
 You do not need to set up every part to work on one area.
 
+## Things you can build
+
+Nobody has started these, and each has a guide with the files to change and suggested first steps:
+
+- **Another Linux desktop or Windows:** [docs/adding-a-platform.md](docs/adding-a-platform.md). Hyprland and Sway are the easiest.
+- **First-run setup that suggests what counts as productive:** [docs/ideas/first-run-setup.md](docs/ideas/first-run-setup.md).
+
+Comment on the matching issue before you start, so two people don't build the same thing.
+
 ## Run the tests
 
 Run the relevant checks from the repository root unless a command says otherwise:
