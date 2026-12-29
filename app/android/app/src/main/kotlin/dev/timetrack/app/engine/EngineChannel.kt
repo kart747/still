@@ -43,6 +43,9 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
      * to spin until Today's refresh finished.
      */
     private val net = Executors.newSingleThreadExecutor()
+
+    /** Sending text never waits behind a refresh, which can take 10 s when the laptop sleeps. */
+    private val sender = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
     init {
@@ -53,6 +56,7 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
         channel.setMethodCallHandler(null)
         worker.shutdown()
         net.shutdown()
+        sender.shutdown()
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -68,7 +72,7 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
                 else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 result.success(null)
             }
-            else -> (if (call.method in NETWORK) net else worker).execute {
+            else -> executorFor(call.method).execute {
                 try {
                     val value = handle(call)
                     main.post { result.success(value) }
@@ -79,6 +83,12 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
                 }
             }
         }
+    }
+
+    private fun executorFor(method: String) = when (method) {
+        "sendText" -> sender
+        in NETWORK -> net
+        else -> worker
     }
 
     private fun handle(call: MethodCall): Any? {
@@ -256,6 +266,6 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
         const val NAME = "timetrack/engine"
 
         /** Methods that talk to the relay; everything else is local and must stay quick. */
-        val NETWORK = setOf("syncNow", "refresh", "command", "sendText", "pair", "unpair")
+        val NETWORK = setOf("syncNow", "refresh", "command", "pair", "unpair")
     }
 }
