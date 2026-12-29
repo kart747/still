@@ -608,8 +608,42 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('send')));
     await tester.tap(find.byKey(const Key('send')));
     await tester.pumpAndSettle();
-    expect(e.commands.single.$1, 'send');
-    expect(e.commands.single.$2, {'text': 'https://example.com'});
+    expect(e.sentTexts, ['https://example.com']);
+    expect(e.commands, isEmpty);
+    e.sendTextValue = const CommandResult(0, null, waits: true);
+    await tester.tap(find.byKey(const Key('send')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('laptop asleep'), findsWidgets);
+  });
+
+  tw('shared_files_show_progress_until_sent', (tester) async {
+    final e = await laptopTab(tester);
+    e.outboxValue = const [Outgoing('a', 'photo.jpg', percent: 40), Outgoing('b', 'big.iso', error: 'too large')];
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('photo.jpg · 40%'), findsOneWidget);
+    expect(find.text('big.iso: too large'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('outgoing-remove-b')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('outgoing-remove-b')));
+    await tester.pumpAndSettle();
+    expect(e.outboxValue.single.id, 'a');
+    e.outboxValue = const [];
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('outgoing-a')), findsNothing);
+    await tester.drag(find.byType(ListView), const Offset(0, 2000));
+    await tester.pumpAndSettle();
+    expect(find.text('sent: photo.jpg'), findsOneWidget);
+  });
+
+  tw('shared_files_open_the_laptop_tab', (tester) async {
+    final e = FakeEngine()
+      ..snapshotValue = demoSnapshot(laptop: laptopJson(), generatedAt: DateTime.now())
+      ..filesSharedValue = true;
+    await tester.pumpWidget(TimetrackApp(engine: e));
+    await tester.pumpAndSettle();
+    expect(find.byType(LaptopScreen), findsOneWidget);
   });
 
   tw('shared_text_can_be_saved_for_later', (tester) async {

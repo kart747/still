@@ -61,10 +61,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _takeShared();
   }
 
-  /// Text shared from another app opens the LAPTOP tab with it ready to send.
+  /// Text shared from another app opens the LAPTOP tab with it ready to send; files send themselves.
   Future<void> _takeShared() async {
     String? text;
     try {
+      if (await widget.engine.filesShared() && mounted) setState(() => _tab = 3);
       text = await widget.engine.sharedText();
     } catch (_) {
       return;
