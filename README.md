@@ -13,8 +13,9 @@ if you use it, and (optionally) Ollama on localhost. The laptop opens no listeni
 
 ![Insights tab: wins, warnings and suggestions (demo data)](docs/images/dashboard-insights.png)
 
-**Next goal: Windows.** Many people asked for it, so Windows support is what comes next.
-It is not available yet: today the laptop side runs only on Linux with niri.
+**Want it on Windows or another Linux desktop?** It is not available yet: today the laptop side runs only on
+Linux with niri. Many people asked, and help is welcome: [the guide](docs/adding-a-platform.md) lists what to
+change and where to start. More ideas to build are in [CONTRIBUTING.md](CONTRIBUTING.md#things-you-can-build).
 
 Licence: [AGPL-3.0](LICENSE); bundled fonts and animations are listed in
 [`THIRD_PARTY.md`](THIRD_PARTY.md). Research and feature decisions: [`RESEARCH.md`](RESEARCH.md).
