@@ -24,6 +24,7 @@ from .crypto import CryptoError, aad, open_gz
 log = logging.getLogger(__name__)
 
 MAX_AGE_MS = 120_000
+TAP_MAX_AGE_MS = 15_000                 # media and volume: late taps would pause, play and pause again
 CLIP_KEEP_MS = 120_000
 TEXT_MAX = 10_000
 POWER_DIR = Path("/sys/class/power_supply")
@@ -45,12 +46,15 @@ VOLUME = {"up": ["wpctl", "set-volume", SINK, "5%+"], "down": ["wpctl", "set-vol
 
 
 def default_runner(argv: list[str], stdin: str | None = None) -> tuple[bool, str]:
+    # wl-copy stays behind to serve the clipboard and keeps its output open, so waiting for that
+    # output to end would wait until something else is copied
+    out = subprocess.DEVNULL if argv[0] == "wl-copy" else subprocess.PIPE
     try:
-        r = subprocess.run(argv, input=stdin, text=True, capture_output=True, timeout=10, check=False)
+        r = subprocess.run(argv, input=stdin, text=True, stdout=out, stderr=out, timeout=10, check=False)
     except (OSError, subprocess.SubprocessError) as e:
         log.warning("%s failed: %s", argv[0], type(e).__name__)
         return False, ""
-    return r.returncode == 0, r.stdout
+    return r.returncode == 0, r.stdout or ""
 
 
 def _steps(c: dict) -> list[tuple[list[str], str | None]]:
@@ -182,10 +186,11 @@ def handle(conn: sqlite3.Connection, seq: int, c: dict, now_ms: int, run: Runner
     # recorded before running, so a crash part-way never runs it twice
     db.set_meta(conn, "remote_last_seq", str(seq))
     sent = c.get("sent_ms") if isinstance(c, dict) else None
-    if type(sent) is not int or now_ms - sent > MAX_AGE_MS:
+    name = c.get("cmd") if isinstance(c, dict) else None
+    max_age = TAP_MAX_AGE_MS if name in ("media", "volume") else MAX_AGE_MS
+    if type(sent) is not int or now_ms - sent > max_age:
         log.info("command %d dropped: too old or undated", seq)
         return False
-    name = c.get("cmd")
     try:
         if name in DB_CMDS:
             args = c.get("args") or {}
@@ -218,9 +223,16 @@ def handle(conn: sqlite3.Connection, seq: int, c: dict, now_ms: int, run: Runner
 
 
 def process_commands(conn: sqlite3.Connection, client, rc: pairing.RelayConfig,
-                     run: Runner | None = None, now_ms: int | None = None) -> int:
-    """Read, run and delete every waiting command; returns how many ran."""
-    ran = 0
+                     run: Runner | None = None, now_ms: int | None = None) -> list[str]:
+    """Read, run and delete every waiting command; returns the names of those that ran."""
+    # one reader at a time: the command worker, a sync round and `timetrack refresh` can overlap
+    with pairing.progress_lock("cmd.lock"):
+        return _process_commands(conn, client, rc, run, now_ms)
+
+
+def _process_commands(conn: sqlite3.Connection, client, rc: pairing.RelayConfig,
+                      run: Runner | None, now_ms: int | None) -> list[str]:
+    ran = []
     for seq, blob in client.list_cmd(0):
         try:
             c = json.loads(open_gz(rc.key, aad(rc.mailbox_id, "cmd", seq), blob))
@@ -230,7 +242,7 @@ def process_commands(conn: sqlite3.Connection, client, rc: pairing.RelayConfig,
             log.warning("command %d could not be read; dropped", seq)
         else:
             if handle(conn, seq, c, now_ms if now_ms is not None else int(time.time() * 1000), run):
-                ran += 1
+                ran.append(c["cmd"])
         client.delete_cmd(seq)
     return ran
 

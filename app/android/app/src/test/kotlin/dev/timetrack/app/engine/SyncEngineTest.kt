@@ -56,6 +56,38 @@ class FakeRelay(val info: PairingInfo) : Relay {
         return listeners
     }
 
+    val box = LinkedHashMap<Triple<String, String, Int>, ByteArray>()
+    val boxGets = ArrayList<Int>()
+    val boxPuts = ArrayList<Int>()
+    var failBoxAfter = Int.MAX_VALUE
+
+    var boxStatus = 0
+
+    private fun boxCall() {
+        check()
+        if (boxStatus != 0) throw RelayStatusException(boxStatus, "refused")
+        if (failBoxAfter-- <= 0) throw IOException("relay went away")
+    }
+
+    override fun listBox(to: String) = box.keys.filter { it.first == to && it.third == 0 }.map { it.second }
+
+    override fun putBox(to: String, id: String, part: Int, blob: ByteArray): Int {
+        boxCall()
+        boxPuts += part
+        box.putIfAbsent(Triple(to, id, part), blob)
+        return if (part == 0) listeners else 0
+    }
+
+    override fun getBox(to: String, id: String, part: Int): ByteArray? {
+        if (part > 0) { boxCall(); boxGets += part }
+        return box[Triple(to, id, part)]
+    }
+
+    override fun deleteBox(to: String, id: String) {
+        check()
+        box.keys.removeAll { it.first == to && it.second == id }
+    }
+
     fun command(seq: Long): org.json.JSONObject =
         org.json.JSONObject(String(Crypto.openGz(info.key, Crypto.aad(info.mailboxId, "cmd", "$seq"), cmds.getValue(seq))))
 
@@ -418,6 +450,31 @@ class SyncEngineTest {
             .put("blob_b64u", Crypto.b64u(relay().up.getValue(1)))
             .put("lines", org.json.JSONArray(sample))
             .toString())
+    }
+
+    @Test
+    fun awaitSnapshotReturnsAsSoonAsOneArrives() {
+        relay().snapshot("""{"generated_at": 5}""", "s1")
+        val start = now
+        assertTrue(engine.awaitSnapshot(4_000))
+        assertEquals(start, now)
+        assertFalse(engine.awaitSnapshot(4_000)) // nothing newer
+        assertTrue(now - start in 4_000L..4_800L)
+        relay().fail = IOException("offline")
+        assertFalse(engine.awaitSnapshot(4_000))
+    }
+
+    @Test
+    fun textWaitsForASleepingLaptopAndAnOldRelayGetsTheCommand() {
+        relay().listeners = 0
+        assertEquals(CommandResult(0, null, waits = true), engine.sendText("hi", 0))
+        assertEquals(1, relay().listBox("laptop").size)
+        assertTrue(relay().cmds.isEmpty())
+        relay().boxStatus = 404
+        assertFalse(engine.sendText("hi", 0).waits)
+        assertEquals("send", relay().command(relay().cmds.keys.single()).getString("cmd"))
+        relay().boxStatus = 507
+        assertTrue(engine.sendText("hi", 0).error!!.contains("waiting"))
     }
 
     @Test

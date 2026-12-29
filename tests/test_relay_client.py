@@ -164,3 +164,30 @@ def test_command_routes():
 
 def test_list_cmd_on_a_relay_without_commands_is_empty():
     assert client(Recorder(404)).list_cmd(0) == []
+
+
+def test_box_routes():
+    t, base = "a" * 32, f"{BASE}/v1/m/{MAILBOX}/box"
+    rec = Recorder(200, json={"ids": [t]})
+    assert client(rec).list_box("laptop") == [t]
+    assert rec.seen()[:2] == ("GET", f"{base}/laptop")
+    rec = Recorder(200, content=b"x")
+    assert client(rec).get_box("laptop", t, 1) == b"x"
+    assert rec.seen()[:2] == ("GET", f"{base}/laptop/{t}/1")
+    rec = Recorder(201, json={"listeners": 0})
+    client(rec).put_box("phone", t, 0, b"x")
+    assert rec.seen()[:2] == ("PUT", f"{base}/phone/{t}/0")
+    rec = Recorder(204)
+    client(rec).delete_box("phone", t)
+    assert rec.seen()[:2] == ("DELETE", f"{base}/phone/{t}")
+
+
+def test_a_relay_without_boxes_has_nothing_waiting():
+    assert client(Recorder(404)).list_box("laptop") == []
+    assert client(Recorder(404)).get_box("laptop", "a" * 32, 1) is None
+
+
+def test_malformed_box_list_raises_relay_error():
+    for body in ({"ids": ["../x"]}, {"ids": 3}, []):
+        with pytest.raises(RelayError):
+            client(Recorder(200, json=body)).list_box("laptop")

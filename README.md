@@ -49,6 +49,7 @@ Uninstall: `uv run timetrack uninstall-service` (data is kept).
 | `timetrack uncategorized` / `recategorize` | find unclassified time; re-apply rules to history |
 | `timetrack pair [--new]` | pair the phone app with this laptop through the relay (QR code) |
 | `timetrack refresh` | fetch the phone's waiting uploads and publish a fresh summary now |
+| `timetrack send FILE…` / `send some text` | send files (≤ 100 MB each), text or a link to the phone |
 | `timetrack relay retry` | re-ingest uploads that were quarantined |
 | `timetrack phone-sync` / `phone-import FILE` | legacy: pull phone usage over ADB / import aw-android JSON or a saved dump |
 | `timetrack export out.csv\|out.json -d 30` | raw sessions |
@@ -154,6 +155,21 @@ shows. Wire format: [`protocol/README.md`](protocol/README.md).
 `timetrack bar`): no phone data for 24 h (`relay.stale_after_hours`), relay unreachable for
 6 h (`relay.unreachable_after_hours`), quarantined uploads. Logs:
 `journalctl --user -u timetrack-relay -f`.
+
+### Sending things between phone and laptop
+
+- **Phone → laptop:** in any app, Share → **Send to laptop**. Files land in `Downloads/still`
+  (`relay.download_dir` in `config.yaml` changes that). Text and links open in the app first: tap
+  *open on laptop* to copy the text there, or open the link.
+- **Laptop → phone:** `timetrack send photo.jpg`, `timetrack send some text`, or the dashboard's
+  **Send** tab. Files land in the phone's `Downloads/still`; text is a notification with *Copy*.
+
+Everything is end-to-end encrypted, waits on the relay for up to 7 days if the other device is off,
+and is deleted from it once received. Text that waited more than 2 minutes goes to the laptop's *Later*
+list instead of the clipboard. To the phone it takes seconds with the app open, and about 15 minutes
+or more with it closed. Limits: 100 MB per file, 500 MB waiting.
+
+A relay deployed before this existed has to be updated once: `cd relay && npm ci && npx wrangler deploy`.
 
 ### Manual / legacy: ADB and Bluetooth
 

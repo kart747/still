@@ -2,7 +2,7 @@
 
 A small Cloudflare Worker that passes end-to-end encrypted blobs between your phone and your laptop.
 It never gets the data key: it stores only ciphertext, timestamps and sizes, and drops blobs after
-30 days. It runs on Cloudflare's free plan. The API is in [`../protocol/README.md`](../protocol/README.md).
+30 days (files and text sent between the devices after 7). It runs on Cloudflare's free plan. The API is in [`../protocol/README.md`](../protocol/README.md).
 
 ## Deploy (once)
 

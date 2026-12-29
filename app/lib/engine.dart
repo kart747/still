@@ -95,10 +95,21 @@ class PhoneDay {
 
 /// How a remote-control command went: laptops that heard it (0 = offline), or what failed.
 class CommandResult {
-  const CommandResult(this.listeners, this.error);
+  const CommandResult(this.listeners, this.error, {this.waits = false});
   final int listeners;
   final String? error;
+
+  /// It is kept for a laptop that is asleep, not lost.
+  final bool waits;
   bool get offline => error == null && listeners == 0;
+}
+
+/// A shared file on its way to the laptop; [error] is set once it can't be sent.
+class Outgoing {
+  const Outgoing(this.id, this.name, {this.percent = 0, this.error});
+  final String id, name;
+  final int percent;
+  final String? error;
 }
 
 /// One app the pause screen stops in front of.
@@ -446,6 +457,22 @@ abstract class Engine {
   /// Sends a command to the laptop and waits (≤ 10 s) for the snapshot it republishes.
   Future<CommandResult> command(String name, [Map<String, Object?> args = const {}]);
 
+  /// Sends a media or volume command without waiting for the laptop's answer.
+  Future<CommandResult> tap(String name, Map<String, Object?> args);
+
+  /// Waits a few seconds at most for a newer snapshot; true when one came.
+  Future<bool> awaitSnapshot();
+
+  /// Sends text to the laptop; it waits there if the laptop is asleep.
+  Future<CommandResult> sendText(String text);
+
+  /// Shared files that are still being sent, or could not be.
+  Future<List<Outgoing>> outbox();
+  Future<void> outboxRemove(String id);
+
+  /// True once after files were shared to the app; they send themselves.
+  Future<bool> filesShared();
+
   /// Text shared to the app from another one (Share → timetrack), once; null if none.
   Future<String?> sharedText();
 
@@ -551,6 +578,34 @@ class ChannelEngine implements Engine {
     final m = await _map('command', {'name': name, 'args': args});
     return CommandResult((m['listeners'] as num?)?.toInt() ?? 0, m['error'] as String?);
   }
+
+  @override
+  Future<CommandResult> tap(String name, Map<String, Object?> args) async {
+    final m = await _map('tap', {'name': name, 'args': args});
+    return CommandResult((m['listeners'] as num?)?.toInt() ?? 0, m['error'] as String?);
+  }
+
+  @override
+  Future<bool> awaitSnapshot() async => await _ch.invokeMethod<bool>('awaitSnapshot') ?? false;
+
+  @override
+  Future<CommandResult> sendText(String text) async {
+    final m = await _map('sendText', {'text': text});
+    return CommandResult((m['listeners'] as num?)?.toInt() ?? 0, m['error'] as String?, waits: m['waits'] == true);
+  }
+
+  @override
+  Future<List<Outgoing>> outbox() async => [
+        for (final m in (await _ch.invokeListMethod<Map<Object?, Object?>>('outbox')) ?? const <Map<Object?, Object?>>[])
+          Outgoing(m['id'] as String, m['name'] as String,
+              percent: (m['percent'] as num?)?.toInt() ?? 0, error: m['error'] as String?),
+      ];
+
+  @override
+  Future<void> outboxRemove(String id) => _ch.invokeMethod<void>('outboxRemove', {'id': id});
+
+  @override
+  Future<bool> filesShared() async => await _ch.invokeMethod<bool>('filesShared') ?? false;
 
   @override
   Future<String?> sharedText() => _ch.invokeMethod<String>('sharedText');
@@ -926,6 +981,46 @@ class FakeEngine implements Engine {
   Future<CommandResult> command(String name, [Map<String, Object?> args = const {}]) async {
     commands.add((name, args));
     return commandValue;
+  }
+
+  final List<String> sentTexts = [];
+
+  /// When set, a tap's answer waits for it, as on a slow network.
+  Future<void>? tapGate;
+
+  @override
+  Future<CommandResult> tap(String name, Map<String, Object?> args) async {
+    commands.add((name, args));
+    await tapGate;
+    return commandValue;
+  }
+
+  @override
+  Future<bool> awaitSnapshot() async {
+    calls.add('awaitSnapshot');
+    return true;
+  }
+  CommandResult sendTextValue = const CommandResult(1, null, waits: true);
+  List<Outgoing> outboxValue = const [];
+  bool filesSharedValue = false;
+
+  @override
+  Future<CommandResult> sendText(String text) async {
+    sentTexts.add(text);
+    return sendTextValue;
+  }
+
+  @override
+  Future<List<Outgoing>> outbox() async => outboxValue;
+
+  @override
+  Future<void> outboxRemove(String id) async => outboxValue = [for (final o in outboxValue) if (o.id != id) o];
+
+  @override
+  Future<bool> filesShared() async {
+    final f = filesSharedValue;
+    filesSharedValue = false;
+    return f;
   }
 
   @override

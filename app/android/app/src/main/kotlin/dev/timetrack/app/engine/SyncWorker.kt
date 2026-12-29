@@ -36,6 +36,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         Sessions.reconcile(applicationContext)
         val engine = Engines.get(applicationContext)
         val status = engine.runOnce()
+        Boxes.receive(applicationContext)
+        Boxes.kick(applicationContext)
         DistractingApps.refresh(applicationContext)
         val now = System.currentTimeMillis()
         StaleCheck.check(applicationContext, Engines.state(applicationContext), status, now)

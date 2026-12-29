@@ -19,6 +19,9 @@ class FakeRelay:
         self.fail_on_put_down = False
         self.deleted = False
         self.cmd: dict[int, bytes] = {}
+        self.box: dict[tuple[str, str, int], bytes] = {}
+        self.box_gets: list[int] = []
+        self.fail_box_after: int | None = None      # box parts read or written before the network drops
 
     def enroll(self, enroll_key: str, mailbox_id: str) -> str:
         self.mailbox_id = mailbox_id
@@ -65,6 +68,29 @@ class FakeRelay:
     def put_cmd(self, seq: int, blob: bytes) -> int:
         self.cmd.setdefault(seq, blob)
         return 0
+
+    def _box_call(self) -> None:
+        if self.fail_box_after is not None:
+            if self.fail_box_after == 0:
+                raise RelayError("box: relay request failed (fake)")
+            self.fail_box_after -= 1
+
+    def list_box(self, to: str) -> list[str]:
+        return [i for d, i, part in self.box if d == to and part == 0]
+
+    def put_box(self, to: str, transfer: str, part: int, blob: bytes) -> None:
+        self._box_call()
+        self.box.setdefault((to, transfer, part), blob)
+
+    def get_box(self, to: str, transfer: str, part: int) -> bytes | None:
+        if part:
+            self._box_call()
+            self.box_gets.append(part)
+        return self.box.get((to, transfer, part))
+
+    def delete_box(self, to: str, transfer: str) -> None:
+        for k in [k for k in self.box if k[:2] == (to, transfer)]:
+            del self.box[k]
 
     def ws_url(self) -> str:
         return self.base_url.replace("http", "ws", 1) + f"/v1/m/{self.mailbox_id}/ws"

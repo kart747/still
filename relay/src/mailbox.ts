@@ -16,6 +16,8 @@ const RATE_MAX_REQUESTS = 600;
 const MAX_CMD_BYTES = 65_536;
 const MAX_PENDING_CMD = 100;
 const CMD_TTL_MS = 10 * 60_000;
+const BOX_TTL_MS = 7 * DAY_MS;
+const MAX_BOX_BYTES = 500 * 1_048_576;
 
 type DownRow = { data: ArrayBuffer; etag: string };
 
@@ -83,6 +85,16 @@ export class Mailbox extends DurableObject<Cloudflare.Env> {
       return notFound();
     }
 
+    const box = path.match(/^\/box\/(laptop|phone)(?:\/([0-9a-f]{32})(?:\/(0|[1-9]\d{0,3}))?)?$/);
+    if (box) {
+      const [, to, id, part] = box;
+      if (id === undefined) return method === "GET" ? this.listBox(to) : notFound();
+      if (part === undefined) return method === "DELETE" ? this.deleteBox(to, id) : notFound();
+      if (method === "PUT") return this.putBox(to, id, Number(part), request, presented);
+      if (method === "GET") return this.getBox(to, id, Number(part));
+      return notFound();
+    }
+
     const up = path.match(/^\/up\/([1-9]\d*)$/);
     if (up) {
       const seq = Number(up[1]);
@@ -119,8 +131,12 @@ export class Mailbox extends DurableObject<Cloudflare.Env> {
     sql.exec("DELETE FROM down WHERE updated_ms < ?", cutoff);
     this.ensureCmdTable();
     sql.exec("DELETE FROM cmd WHERE created_ms < ?", Date.now() - CMD_TTL_MS);
+    this.ensureBoxTable();
+    this.expireBox();
     const left = sql
-      .exec("SELECT 1 FROM up UNION ALL SELECT 1 FROM down UNION ALL SELECT 1 FROM cmd LIMIT 1")
+      .exec(
+        "SELECT 1 FROM up UNION ALL SELECT 1 FROM down UNION ALL SELECT 1 FROM cmd UNION ALL SELECT 1 FROM box LIMIT 1",
+      )
       .toArray();
     if (left.length > 0) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
   }
@@ -173,7 +189,7 @@ export class Mailbox extends DurableObject<Cloudflare.Env> {
   }
 
   /** Sends a notice to every connected socket; returns how many took it. Best effort: clients also poll. */
-  private notify(notice: { t: "up" | "cmd"; seq: number } | { t: "refresh" }): number {
+  private notify(notice: { t: "up" | "cmd"; seq: number } | { t: "refresh" } | { t: "box"; to: string }): number {
     const message = JSON.stringify(notice);
     let sent = 0;
     for (const socket of this.ctx.getWebSockets()) {
@@ -230,6 +246,82 @@ export class Mailbox extends DurableObject<Cloudflare.Env> {
   private deleteCmd(seq: number): Response {
     this.ensureCmdTable();
     this.ctx.storage.sql.exec("DELETE FROM cmd WHERE seq = ?", seq);
+    return status(204);
+  }
+
+  /** Files and text sent between the devices; like `cmd`, the table is made on first use. */
+  private ensureBoxTable(): void {
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS box (dest TEXT NOT NULL, id TEXT NOT NULL, part INT NOT NULL, " +
+        "size INT NOT NULL, created_ms INT NOT NULL, data BLOB NOT NULL, PRIMARY KEY (dest, id, part))",
+    );
+  }
+
+  /** Drops transfers whole, by their newest part, so one never loses its first parts early. */
+  private expireBox(): void {
+    this.ctx.storage.sql.exec(
+      "DELETE FROM box WHERE (dest, id) IN (SELECT dest, id FROM box GROUP BY dest, id HAVING MAX(created_ms) < ?)",
+      Date.now() - BOX_TTL_MS,
+    );
+  }
+
+  /** Complete transfers, oldest first. Part 0 is written last, so having it means all is there. */
+  private listBox(to: string): Response {
+    this.ensureBoxTable();
+    const ids = this.ctx.storage.sql
+      .exec<{ id: string }>(
+        "SELECT id FROM box WHERE dest = ? AND part = 0 AND created_ms >= ? ORDER BY created_ms, id",
+        to,
+        Date.now() - BOX_TTL_MS,
+      )
+      .toArray()
+      .map((row) => row.id);
+    return Response.json({ ids });
+  }
+
+  private async putBox(
+    to: string,
+    id: string,
+    part: number,
+    request: Request,
+    presented: string,
+  ): Promise<Response> {
+    const data = await request.arrayBuffer();
+    if (data.byteLength > MAX_BLOB_BYTES) return status(413, "blob too large");
+    if (!this.authorized(presented)) return unauthorized();
+    this.ensureBoxTable();
+    this.expireBox();
+    const sql = this.ctx.storage.sql;
+    const same = sql.exec("SELECT 1 FROM box WHERE dest = ? AND id = ? AND part = ?", to, id, part);
+    if (same.toArray().length > 0) return status(200);
+    const { stored } = sql.exec<{ stored: number }>("SELECT COALESCE(SUM(size), 0) AS stored FROM box").one();
+    if (stored + data.byteLength > MAX_BOX_BYTES) return status(507, "too much waiting to be received");
+    sql.exec(
+      "INSERT INTO box (dest, id, part, size, created_ms, data) VALUES (?, ?, ?, ?, ?, ?)",
+      to,
+      id,
+      part,
+      data.byteLength,
+      Date.now(),
+      data,
+    );
+    await this.scheduleExpiry();
+    const listeners = part === 0 ? this.notify({ t: "box", to }) : 0;
+    return Response.json({ listeners }, { status: 201 });
+  }
+
+  private getBox(to: string, id: string, part: number): Response {
+    this.ensureBoxTable();
+    const [row] = this.ctx.storage.sql
+      .exec<{ data: ArrayBuffer }>("SELECT data FROM box WHERE dest = ? AND id = ? AND part = ?", to, id, part)
+      .toArray();
+    if (!row) return notFound();
+    return new Response(row.data, { headers: { "Content-Type": "application/octet-stream" } });
+  }
+
+  private deleteBox(to: string, id: string): Response {
+    this.ensureBoxTable();
+    this.ctx.storage.sql.exec("DELETE FROM box WHERE dest = ? AND id = ?", to, id);
     return status(204);
   }
 
