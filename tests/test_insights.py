@@ -160,6 +160,40 @@ def test_analyze_produces_cards_and_suggestions_on_demo_data(tmp_path):
     assert a.heat.values.sum() > 0
 
 
+def test_a_new_install_without_any_data_works_everywhere(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from timetrack import cli, report
+    monkeypatch.setenv("TIMETRACK_DB", str(tmp_path / "new.db"))
+    conn = db.connect(tmp_path / "new.db")
+    last = data.today(CFG)
+    a = engine.analyze(conn, last - timedelta(days=6), last, CFG, history_days=60)
+    assert [c.title for c in a.cards] == ["No data yet"]
+    assert "No data yet" in report.build(conn, last, out_dir=tmp_path / "r").read_text()
+    r = CliRunner().invoke(cli.app, ["insights"])
+    assert r.exit_code == 0 and "No data yet" in r.output
+
+
+def test_dashboard_opens_without_any_data(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    import timetrack.dashboard
+    from streamlit.testing.v1 import AppTest
+    monkeypatch.setenv("TIMETRACK_DB", str(tmp_path / "new.db"))
+    page = Path(timetrack.dashboard.__file__).with_name("app.py")
+    at = AppTest.from_file(str(page), default_timeout=30).run()
+    assert not at.exception
+    assert any("No data in this range yet" in i.value for i in at.info)
+
+
+def test_an_empty_period_has_the_same_columns_as_a_full_one(conn):
+    empty = load(conn)
+    db.upsert_sessions(conn, [S(10, 11)])
+    full = load(conn)
+    assert empty.empty and not full.empty
+    assert list(empty.columns) == list(full.columns)
+
+
 def test_llm_prompt_contains_numbers_and_refuses_remote_host(tmp_path):
     from timetrack.demo import write
     from timetrack.insights import llm
