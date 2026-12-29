@@ -9,6 +9,9 @@ import org.json.JSONObject
 /** The relay refused the token (401): the mailbox was deleted or the pairing is wrong. */
 class RelayAuthException(message: String) : IOException(message)
 
+/** Any other refusal, with its HTTP status: some of them trying again cannot fix. */
+class RelayStatusException(val code: Int, message: String) : IOException(message)
+
 /** The relay API the engine uses (protocol/README.md). */
 interface Relay {
     /** PUT up/{seq}; 200 (already there) and 201 both count as stored. */
@@ -25,6 +28,17 @@ interface Relay {
 
     /** PUT cmd/{seq}; returns how many laptops were listening (0 = offline). */
     fun putCmd(seq: Long, blob: ByteArray): Int
+
+    /** Ids of the complete transfers waiting for `to` ("phone" or "laptop"). */
+    fun listBox(to: String): List<String>
+
+    /** PUT one part; for part 0 returns how many laptops were listening. */
+    fun putBox(to: String, id: String, part: Int, blob: ByteArray): Int
+
+    /** One part, or null when the relay does not have it. */
+    fun getBox(to: String, id: String, part: Int): ByteArray?
+
+    fun deleteBox(to: String, id: String)
 }
 
 /** HttpURLConnection client for one mailbox. 5xx, 429 and network failures are IOExceptions. */
@@ -48,7 +62,7 @@ class RelayApi(private val p: PairingInfo) : Relay {
         when (code) {
             401 -> throw RelayAuthException("the relay refused this pairing (401); pair again")
             429 -> throw IOException("relay busy (429), will retry")
-            else -> throw IOException("relay answered $code to $what")
+            else -> throw RelayStatusException(code, "relay answered $code to $what")
         }
     }
 
@@ -134,5 +148,67 @@ class RelayApi(private val p: PairingInfo) : Relay {
         } finally {
             c.disconnect()
         }
+    }
+
+    override fun listBox(to: String): List<String> {
+        val c = open("GET", "/box/$to")
+        try {
+            if (c.responseCode == 404) return emptyList() // a relay from before boxes
+            if (c.responseCode != 200) fail(c, "GET box")
+            val ids = JSONObject(c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }).getJSONArray("ids")
+            return (0 until ids.length()).map { ids.getString(it) }
+                .onEach { if (!BOX_ID.matches(it)) throw IOException("relay sent a bad box listing") }
+        } catch (e: JSONException) {
+            throw IOException("relay sent a bad box listing", e)
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    override fun putBox(to: String, id: String, part: Int, blob: ByteArray): Int {
+        val c = open("PUT", "/box/$to/$id/$part")
+        try {
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/octet-stream")
+            c.setFixedLengthStreamingMode(blob.size)
+            c.outputStream.use { it.write(blob) }
+            return when (c.responseCode) {
+                201 -> try {
+                    JSONObject(c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }).optInt("listeners", 0)
+                } catch (e: JSONException) {
+                    0
+                }
+                200 -> 0
+                else -> fail(c, "PUT box")
+            }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    override fun getBox(to: String, id: String, part: Int): ByteArray? {
+        val c = open("GET", "/box/$to/$id/$part")
+        try {
+            return when (c.responseCode) {
+                200 -> c.inputStream.use { it.readBytes() }
+                404 -> null
+                else -> fail(c, "GET box")
+            }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    override fun deleteBox(to: String, id: String) {
+        val c = open("DELETE", "/box/$to/$id")
+        try {
+            if (c.responseCode !in 200..299) fail(c, "DELETE box")
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private companion object {
+        val BOX_ID = Regex("[0-9a-f]{32}")
     }
 }

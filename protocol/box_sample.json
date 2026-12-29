@@ -1,0 +1,21 @@
+{
+ "key_b64u": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+ "mailbox_id": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+ "parts": [
+  {
+   "id": "d4ea213c1ba1080c2e593eeaf4c51fb2",
+   "part": 1,
+   "blob_b64u": "AbcykzycfcotDMw3DjHDIlYyPsn7Mtd8ZcX5m7fib2UIv74LD_c0jJcAtwyl"
+  },
+  {
+   "id": "d4ea213c1ba1080c2e593eeaf4c51fb2",
+   "part": 0,
+   "blob_b64u": "AZMJBYtUXc1_6l-jmdXeeeSRo_Qtl4CKld-icDi97LQqhLqvTeQiVVyJUZST_MeeXFNz9OGwrs0INY1jiCQRVyvb57u3qpZO7_SEy_7aTJ5ouaFG-FMTCtQodDEy3gTY1aPtgqp18zCziRlHJeW0xU8v-oqNiIvWzb-nZ7uaPJtnVbw9npfywK36x4kw0_SQeDPZPgjnCJPZeGOnqyGuiwZnqMvipA_DQiryYoDl6Lc3HH9GgGU5T3WjyMITwRfx"
+  },
+  {
+   "id": "1e75c29d6fdb74c060da00a463a2ad05",
+   "part": 0,
+   "blob_b64u": "AQj16XvYP5ZHOkC4JF24FBDuAZKWwkZ7DlriheOL6gcOrDzD9rmNjt3hxf4MOhUrgmawX64l8vyjTDQgnhfHcMNtg97FYlNLIJj73fyzI827dA0UmBRe7xh82YB8ZSe7NdzokGSVS3BplSmhFM9lYmoOIJU-KbqUeFZIk7qteJonwhoNHHZycDeci1Cquw"
+  }
+ ]
+}

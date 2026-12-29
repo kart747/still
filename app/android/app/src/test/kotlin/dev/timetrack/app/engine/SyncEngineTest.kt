@@ -56,6 +56,35 @@ class FakeRelay(val info: PairingInfo) : Relay {
         return listeners
     }
 
+    val box = LinkedHashMap<Triple<String, String, Int>, ByteArray>()
+    val boxGets = ArrayList<Int>()
+    val boxPuts = ArrayList<Int>()
+    var failBoxAfter = Int.MAX_VALUE
+
+    private fun boxCall() {
+        check()
+        if (failBoxAfter-- <= 0) throw IOException("relay went away")
+    }
+
+    override fun listBox(to: String) = box.keys.filter { it.first == to && it.third == 0 }.map { it.second }
+
+    override fun putBox(to: String, id: String, part: Int, blob: ByteArray): Int {
+        boxCall()
+        boxPuts += part
+        box.putIfAbsent(Triple(to, id, part), blob)
+        return if (part == 0) listeners else 0
+    }
+
+    override fun getBox(to: String, id: String, part: Int): ByteArray? {
+        if (part > 0) { boxCall(); boxGets += part }
+        return box[Triple(to, id, part)]
+    }
+
+    override fun deleteBox(to: String, id: String) {
+        check()
+        box.keys.removeAll { it.first == to && it.second == id }
+    }
+
     fun command(seq: Long): org.json.JSONObject =
         org.json.JSONObject(String(Crypto.openGz(info.key, Crypto.aad(info.mailboxId, "cmd", "$seq"), cmds.getValue(seq))))
 
