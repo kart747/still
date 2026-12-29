@@ -154,10 +154,13 @@ def pair(relay_url: str | None, enroll_key: str | None, new: bool, client_factor
 
 
 @contextlib.contextmanager
-def progress_lock():
-    """Held while relay progress (last seq, carry, quarantine) is read or changed, by any process."""
+def progress_lock(name: str = "relay.lock"):
+    """Held while relay progress (last seq, carry, quarantine) is read or changed, by any process.
+
+    Receiving files uses a lock of its own (`name`), so a long download never holds up a sync.
+    """
     cfgmod.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    with open(cfgmod.DATA_DIR / "relay.lock", "a") as f:
+    with open(cfgmod.DATA_DIR / name, "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         try:
             yield

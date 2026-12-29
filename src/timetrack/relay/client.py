@@ -7,9 +7,11 @@ headers or bodies, and the underlying exception is not chained: it can quote a h
 from __future__ import annotations
 
 import base64
+import re
 
 import httpx
 
+_TRANSFER_ID = re.compile(r"[0-9a-f]{32}")
 TIMEOUT_S = 30.0                       # a full page of blobs is about 11 MB of JSON
 
 
@@ -93,6 +95,30 @@ class RelayClient:
             return int(r.json().get("listeners", 0)) if r.status_code == 201 else 0
         except (ValueError, AttributeError):
             return 0
+
+    def list_box(self, to: str) -> list[str]:
+        """Ids of the complete transfers waiting for `laptop` or `phone`; [] from a relay without boxes."""
+        r = self._request("GET", self._path(f"/box/{to}"), ok=(200, 404))
+        if r.status_code == 404:
+            return []
+        try:
+            ids = r.json()["ids"]
+            if not all(isinstance(i, str) and _TRANSFER_ID.fullmatch(i) for i in ids):
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            raise RelayError("relay sent a malformed box list", r.status_code) from None
+        return ids
+
+    def put_box(self, to: str, transfer: str, part: int, blob: bytes) -> None:
+        self._request("PUT", self._path(f"/box/{to}/{transfer}/{part}"), ok=(200, 201), content=blob)
+
+    def get_box(self, to: str, transfer: str, part: int) -> bytes | None:
+        """One part, or None if the relay does not have it."""
+        r = self._request("GET", self._path(f"/box/{to}/{transfer}/{part}"), ok=(200, 404))
+        return r.content if r.status_code == 200 else None
+
+    def delete_box(self, to: str, transfer: str) -> None:
+        self._request("DELETE", self._path(f"/box/{to}/{transfer}"), ok=(204,))
 
     def put_down(self, name: str, blob: bytes) -> str:
         """Store `ack` or `snapshot`; returns its ETag."""
