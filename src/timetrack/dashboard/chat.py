@@ -60,7 +60,7 @@ def _history(st, connect, client_factory) -> None:
     conn = connect()                        # a refresh runs in another thread, and sqlite forbids sharing
     check_received(conn, client_factory)
     rows = db.chat(conn)
-    with st.container(height=460):
+    with st.container(height=460, autoscroll=True):       # opens at, and stays with, the newest
         if not rows:
             st.caption("Nothing yet. Write below, or on the phone: Share → Send to laptop.")
         for r in rows:
@@ -87,6 +87,7 @@ def _history(st, connect, client_factory) -> None:
 
 
 def render(st, connect: Callable[[], sqlite3.Connection], client_factory=RelayClient) -> None:
+    history = st.container()                 # above the box, but drawn after a send so that it shows it
     said = st.chat_input("Message or files for the phone (up to 100 MB each)", accept_file="multiple",
                          max_chars=remote.TEXT_MAX, key="chat_box")
     if said:
@@ -95,4 +96,5 @@ def render(st, connect: Callable[[], sqlite3.Connection], client_factory=RelayCl
                 send(connect(), said.files, said.text or "", client_factory)
         except (box.BoxError, RelayError, ValueError) as e:
             st.error(str(e))
-    st.fragment(_history, run_every=REFRESH_S)(st, connect, client_factory)
+    with history:
+        st.fragment(_history, run_every=REFRESH_S)(st, connect, client_factory)
