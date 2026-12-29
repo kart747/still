@@ -138,7 +138,8 @@ def test_status_reports_battery_screen_lock_media_and_clipboard_only_briefly(con
     remote.handle(conn, 1, cmd("screen_off"), NOW_MS, run)
     remote.handle(conn, 2, cmd("lock"), NOW_MS, run)
     remote.handle(conn, 3, cmd("clip_get"), NOW_MS, run)
-    st = remote.status(conn, NOW_MS + 1000, run, power_dir=tmp_path / "ps", awake_since_ms=NOW_MS - 3_600_000)
+    st = remote.status(conn, NOW_MS + 1000, run, power_dir=tmp_path / "ps", drm_dir=None,
+                       awake_since_ms=NOW_MS - 3_600_000)
     assert st["battery"] == 64 and st["charging"] is True
     assert st["screen"] == "off" and st["locked_at"] == NOW_MS
     assert st["media"] == {"title": "Around the World", "artist": "Daft Punk", "playing": True}
@@ -158,8 +159,39 @@ def test_status_reports_the_volume(conn, out, volume):
     assert st["volume"] == volume
 
 
+def outputs(tmp_path, **states):
+    for name, (status, dpms) in states.items():
+        d = tmp_path / "drm" / f"card1-{name}"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "status").write_text(status + "\n")
+        (d / "dpms").write_text(dpms + "\n")
+    return tmp_path / "drm"
+
+
+def test_status_reads_the_real_screen_not_the_last_button(conn, tmp_path):
+    run = Runner()
+    remote.handle(conn, 1, cmd("screen_off"), NOW_MS, run)
+    drm = outputs(tmp_path, eDP=("connected", "On"), HDMI=("disconnected", "Off"))      # a key woke it since
+    assert remote.status(conn, NOW_MS + 1, run, power_dir=None, drm_dir=drm)["screen"] == "on"
+    outputs(tmp_path, eDP=("connected", "Off"))
+    assert remote.status(conn, NOW_MS + 2, run, power_dir=None, drm_dir=drm)["screen"] == "off"
+    outputs(tmp_path, HDMI=("connected", "On"))                                         # one lit screen is on
+    assert remote.status(conn, NOW_MS + 3, run, power_dir=None, drm_dir=drm)["screen"] == "on"
+
+
+def test_status_forgets_a_lock_that_was_opened_and_sees_one_made_there(conn):
+    def locked_at(now, hint):
+        run = Runner(outputs={"loginctl": (True, hint)})
+        return remote.status(conn, now, run, power_dir=None, drm_dir=None)["locked_at"]
+    remote.handle(conn, 1, cmd("lock"), NOW_MS, Runner())
+    assert locked_at(NOW_MS + 1, "yes\n") == NOW_MS
+    assert locked_at(NOW_MS + 2, "no\n") is None
+    assert locked_at(NOW_MS + 9, "yes\n") == NOW_MS + 9          # locked on the laptop itself, seen now
+    assert locked_at(NOW_MS + 20, "yes\n") == NOW_MS + 9
+
+
 def test_status_without_battery_or_player(conn, tmp_path):
-    st = remote.status(conn, NOW_MS, Runner(fail={"playerctl"}), power_dir=tmp_path / "none")
+    st = remote.status(conn, NOW_MS, Runner(fail={"playerctl"}), power_dir=tmp_path / "none", drm_dir=None)
     assert st["battery"] is None and st["charging"] is None and st["media"] is None
     assert st["screen"] is None and st["locked_at"] is None and st["clipboard"] is None
 
@@ -168,7 +200,7 @@ def test_screen_on_clears_the_lock_mark_only_when_unlocked_elsewhere(conn):
     run = Runner()
     remote.handle(conn, 1, cmd("screen_off"), NOW_MS, run)
     remote.handle(conn, 2, cmd("screen_on"), NOW_MS + 1, run)
-    assert remote.status(conn, NOW_MS + 2, run, power_dir=None)["screen"] == "on"
+    assert remote.status(conn, NOW_MS + 2, run, power_dir=None, drm_dir=None)["screen"] == "on"
 
 
 # ---- focus and "later" commands: DB writes only ------------------------------------------------

@@ -8,7 +8,7 @@ from fake_relay import FakeRelay
 from timetrack import config as cfgmod
 from timetrack import db
 from timetrack.cli import app
-from timetrack.relay import crypto, pairing, service
+from timetrack.relay import crypto, pairing, remote, service
 from timetrack.relay.client import RelayError
 
 MAILBOX = "ab" * 16
@@ -17,6 +17,12 @@ KEY_B = bytes(range(32, 64))
 BASE_MS = 1793376000000
 IG = "type={} package=com.instagram.android class=com.instagram.mainactivity.InstagramMainActivity"
 WA = "type={} package=com.whatsapp class=com.whatsapp.HomeActivity"
+
+
+@pytest.fixture(autouse=True)
+def no_real_screen(monkeypatch):
+    """The status must not depend on the screen of the machine the tests run on."""
+    monkeypatch.setattr(remote, "_screen", lambda conn, drm_dir: remote._get(conn, "remote_screen"))
 
 
 @pytest.fixture(autouse=True)
@@ -330,7 +336,6 @@ def test_verbose_logging_hides_the_websocket_handshake():
 def test_round_runs_phone_commands_first_and_publishes_laptop_status(rc, conn, cfg, monkeypatch, tmp_path):
     import time as _t
 
-    from timetrack.relay import remote
     ran = []
     monkeypatch.setattr(remote, "default_runner", lambda argv, stdin=None: (ran.append(argv), (True, ""))[1])
     relay = FakeRelay(MAILBOX)

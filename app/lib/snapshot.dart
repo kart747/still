@@ -120,7 +120,7 @@ class LaptopStatus {
   final bool? charging;
   final DateTime? awakeSince, lockedAt;
 
-  /// 'on' / 'off' as last asked from the phone, not read back from the laptop.
+  /// 'on' / 'off'; an older laptop sends what the phone last asked for.
   final String? screen;
   final LaptopMedia? media;
   final LaptopClipboard? clipboard;
