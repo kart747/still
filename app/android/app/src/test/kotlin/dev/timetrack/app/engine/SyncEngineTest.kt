@@ -453,6 +453,18 @@ class SyncEngineTest {
     }
 
     @Test
+    fun awaitSnapshotReturnsAsSoonAsOneArrives() {
+        relay().snapshot("""{"generated_at": 5}""", "s1")
+        val start = now
+        assertTrue(engine.awaitSnapshot(4_000))
+        assertEquals(start, now)
+        assertFalse(engine.awaitSnapshot(4_000)) // nothing newer
+        assertTrue(now - start in 4_000L..4_800L)
+        relay().fail = IOException("offline")
+        assertFalse(engine.awaitSnapshot(4_000))
+    }
+
+    @Test
     fun textWaitsForASleepingLaptopAndAnOldRelayGetsTheCommand() {
         relay().listeners = 0
         assertEquals(CommandResult(0, null, waits = true), engine.sendText("hi", 0))

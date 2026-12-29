@@ -163,6 +163,25 @@ class SyncEngine(
         }
     }
 
+    /** Waits up to waitMs for the laptop's next snapshot; true when one arrived. */
+    fun awaitSnapshot(waitMs: Long): Boolean {
+        val info = store.load() ?: return false
+        val relay = relayFor(info)
+        val deadline = clock() + waitMs
+        return try {
+            var got = synchronized(this) { fetchSnapshot(relay, info) }
+            while (!got && clock() < deadline) {
+                sleep(400)
+                got = synchronized(this) { fetchSnapshot(relay, info) }
+            }
+            got
+        } catch (e: IOException) {
+            false
+        } catch (e: CryptoException) {
+            false
+        }
+    }
+
     /**
      * Sends text to the laptop. It waits there while the laptop sleeps (listeners 0); a relay that
      * does not hold transfers yet gets the plain `send` command instead.

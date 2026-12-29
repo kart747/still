@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -614,6 +616,24 @@ void main() {
     await tester.tap(find.byKey(const Key('send')));
     await tester.pumpAndSettle();
     expect(find.textContaining('laptop asleep'), findsWidgets);
+  });
+
+  tw('media_and_volume_taps_never_block_each_other', (tester) async {
+    final e = await laptopTab(tester);
+    final gate = Completer<void>();
+    e.tapGate = gate.future; // the network has not answered yet
+    for (final k in ['volume-up', 'volume-up', 'media-play_pause']) {
+      await tester.tap(find.byKey(Key(k)));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(e.commands.map((c) => c.$1), ['volume', 'volume', 'media']);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(e.calls.where((c) => c == 'awaitSnapshot').length, 1);
+    e.commandValue = const CommandResult(0, null);
+    await tester.tap(find.byKey(const Key('volume-up')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('laptop offline'), findsOneWidget);
   });
 
   tw('shared_files_show_progress_until_sent', (tester) async {

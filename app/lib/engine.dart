@@ -457,6 +457,12 @@ abstract class Engine {
   /// Sends a command to the laptop and waits (≤ 10 s) for the snapshot it republishes.
   Future<CommandResult> command(String name, [Map<String, Object?> args = const {}]);
 
+  /// Sends a media or volume command without waiting for the laptop's answer.
+  Future<CommandResult> tap(String name, Map<String, Object?> args);
+
+  /// Waits a few seconds at most for a newer snapshot; true when one came.
+  Future<bool> awaitSnapshot();
+
   /// Sends text to the laptop; it waits there if the laptop is asleep.
   Future<CommandResult> sendText(String text);
 
@@ -572,6 +578,15 @@ class ChannelEngine implements Engine {
     final m = await _map('command', {'name': name, 'args': args});
     return CommandResult((m['listeners'] as num?)?.toInt() ?? 0, m['error'] as String?);
   }
+
+  @override
+  Future<CommandResult> tap(String name, Map<String, Object?> args) async {
+    final m = await _map('tap', {'name': name, 'args': args});
+    return CommandResult((m['listeners'] as num?)?.toInt() ?? 0, m['error'] as String?);
+  }
+
+  @override
+  Future<bool> awaitSnapshot() async => await _ch.invokeMethod<bool>('awaitSnapshot') ?? false;
 
   @override
   Future<CommandResult> sendText(String text) async {
@@ -969,6 +984,22 @@ class FakeEngine implements Engine {
   }
 
   final List<String> sentTexts = [];
+
+  /// When set, a tap's answer waits for it, as on a slow network.
+  Future<void>? tapGate;
+
+  @override
+  Future<CommandResult> tap(String name, Map<String, Object?> args) async {
+    commands.add((name, args));
+    await tapGate;
+    return commandValue;
+  }
+
+  @override
+  Future<bool> awaitSnapshot() async {
+    calls.add('awaitSnapshot');
+    return true;
+  }
   CommandResult sendTextValue = const CommandResult(1, null, waits: true);
   List<Outgoing> outboxValue = const [];
   bool filesSharedValue = false;

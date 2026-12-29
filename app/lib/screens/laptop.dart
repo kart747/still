@@ -32,6 +32,7 @@ class _LaptopScreenState extends State<LaptopScreen> {
   Timer? _outboxTimer;
   late final TextEditingController _text = TextEditingController(text: widget.initialText ?? '');
 
+  static const _offline = 'laptop offline: it hears commands only while awake and online';
   static const _dim = TextStyle(fontSize: 11, color: Mono.dim, letterSpacing: 0.4);
   static const _mid = TextStyle(color: Mono.mid);
   static const _label = TextStyle(fontSize: 10.5, color: Mono.dim, letterSpacing: 1.6);
@@ -88,6 +89,30 @@ class _LaptopScreenState extends State<LaptopScreen> {
     if (mounted) setState(() => _outbox = [for (final o in _outbox) if (o.id != id) o]);
   }
 
+  /// Media and volume: the buttons stay usable, so quick taps in a row all count.
+  Future<void> _tap(String name, Map<String, Object?> args) async {
+    String? msg;
+    try {
+      final r = await widget.engine.tap(name, args);
+      msg = r.error != null
+          ? 'failed: ${r.error}'
+          : r.offline
+              ? _offline
+              : null;
+    } catch (e) {
+      msg = 'failed: $e';
+    }
+    if (!mounted) return;
+    setState(() => _msg = msg);
+    if (msg != null || name != 'media') return;
+    try {
+      await widget.engine.awaitSnapshot(); // the new title and play state
+    } catch (_) {
+      return;
+    }
+    await _load();
+  }
+
   Future<void> _send(String name, [Map<String, Object?> args = const {}, String? done]) =>
       _run(() => widget.engine.command(name, args), done);
 
@@ -105,7 +130,7 @@ class _LaptopScreenState extends State<LaptopScreen> {
           : r.offline
               ? r.waits
                   ? 'laptop asleep: it gets this when it wakes, under Later'
-                  : 'laptop offline: it hears commands only while awake and online'
+                  : _offline
               : done ?? 'done';
     } catch (e) {
       msg = 'failed: $e';
@@ -271,15 +296,15 @@ class _LaptopScreenState extends State<LaptopScreen> {
                 ]),
               ),
             Row(children: [
-              _btn('media-previous', '⏮', () => _send('media', const {'action': 'previous'})),
-              _btn('media-play_pause', '⏯', () => _send('media', const {'action': 'play_pause'}), filled: true),
-              _btn('media-next', '⏭', () => _send('media', const {'action': 'next'})),
+              _btn('media-previous', '⏮', () => _tap('media', const {'action': 'previous'})),
+              _btn('media-play_pause', '⏯', () => _tap('media', const {'action': 'play_pause'}), filled: true),
+              _btn('media-next', '⏭', () => _tap('media', const {'action': 'next'})),
             ]),
             const SizedBox(height: 8),
             Row(children: [
-              _btn('volume-down', 'vol −', () => _send('volume', const {'action': 'down'})),
-              _btn('volume-mute', 'mute', () => _send('volume', const {'action': 'mute'})),
-              _btn('volume-up', 'vol +', () => _send('volume', const {'action': 'up'})),
+              _btn('volume-down', 'vol −', () => _tap('volume', const {'action': 'down'})),
+              _btn('volume-mute', 'mute', () => _tap('volume', const {'action': 'mute'})),
+              _btn('volume-up', 'vol +', () => _tap('volume', const {'action': 'up'})),
             ]),
           ]),
           _section('SEND TO LAPTOP', [

@@ -131,12 +131,13 @@ class RelayApi(private val p: PairingInfo) : Relay {
 
     override fun putCmd(seq: Long, blob: ByteArray): Int {
         val c = open("PUT", "/cmd/$seq")
+        var done = false
         try {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/octet-stream")
             c.setFixedLengthStreamingMode(blob.size)
             c.outputStream.use { it.write(blob) }
-            return when (c.responseCode) {
+            val listeners = when (c.responseCode) {
                 201 -> try {
                     JSONObject(c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }).optInt("listeners", 0)
                 } catch (e: JSONException) {
@@ -145,8 +146,10 @@ class RelayApi(private val p: PairingInfo) : Relay {
                 200 -> 0
                 else -> fail(c, "PUT cmd/$seq")
             }
+            done = true
+            return listeners
         } finally {
-            c.disconnect()
+            if (!done) c.disconnect() // else the connection is kept, so the next tap skips the handshake
         }
     }
 

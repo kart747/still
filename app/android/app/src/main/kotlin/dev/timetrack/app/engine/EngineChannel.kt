@@ -44,7 +44,7 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
      */
     private val net = Executors.newSingleThreadExecutor()
 
-    /** Sending text never waits behind a refresh, which can take 10 s when the laptop sleeps. */
+    /** Text, media and volume taps never wait behind a refresh, which can take 10 s when the laptop sleeps. */
     private val sender = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
@@ -86,7 +86,7 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
     }
 
     private fun executorFor(method: String) = when (method) {
-        "sendText" -> sender
+        "sendText", "tap" -> sender
         in NETWORK -> net
         else -> worker
     }
@@ -121,6 +121,8 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
                 call.argument<Map<String, Any?>>("args") ?: emptyMap(),
                 10_000,
             ).toMap().also { DistractingApps.refresh(ctx) }
+            "tap" -> engine.command(call.argument<String>("name") ?: "", call.argument<Map<String, Any?>>("args") ?: emptyMap(), 0).toMap()
+            "awaitSnapshot" -> engine.awaitSnapshot(4_000)
             "sendText" -> engine.sendText(call.argument<String>("text") ?: "", 10_000).toMap()
             "sharedText" -> SharedText.take()
             "filesShared" -> SharedText.takeFilesShared()
@@ -266,6 +268,6 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
         const val NAME = "timetrack/engine"
 
         /** Methods that talk to the relay; everything else is local and must stay quick. */
-        val NETWORK = setOf("syncNow", "refresh", "command", "pair", "unpair")
+        val NETWORK = setOf("syncNow", "refresh", "command", "awaitSnapshot", "pair", "unpair")
     }
 }
