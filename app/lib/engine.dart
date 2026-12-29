@@ -112,6 +112,19 @@ class Outgoing {
   final String? error;
 }
 
+/// One entry of the chat with the laptop; [body] is the text, or the file's name.
+class ChatItem {
+  const ChatItem(this.id, this.body, this.at,
+      {this.mine = false, this.file = false, this.size = 0, this.received = true, this.canOpen = false});
+  final String id, body;
+  final DateTime at;
+  final bool mine, file, received, canOpen;
+  final int size;
+
+  static final _link = RegExp(r'^https?://\S+$', caseSensitive: false);
+  bool get isLink => !file && _link.hasMatch(body.trim());
+}
+
 /// One app the pause screen stops in front of.
 class FocusApp {
   const FocusApp(this.package, this.label);
@@ -470,6 +483,16 @@ abstract class Engine {
   Future<List<Outgoing>> outbox();
   Future<void> outboxRemove(String id);
 
+  /// Everything sent and received, oldest first.
+  Future<List<ChatItem>> chat();
+  Future<void> chatRemove(String id);
+
+  /// Opens a received file or a link; false when nothing can open it.
+  Future<bool> chatOpen(String id);
+
+  /// The system file picker; what is picked is sent like shared files.
+  Future<void> chatPick();
+
   /// True once after files were shared to the app; they send themselves.
   Future<bool> filesShared();
 
@@ -603,6 +626,23 @@ class ChannelEngine implements Engine {
 
   @override
   Future<void> outboxRemove(String id) => _ch.invokeMethod<void>('outboxRemove', {'id': id});
+
+  @override
+  Future<List<ChatItem>> chat() async => [
+        for (final m in (await _ch.invokeListMethod<Map<Object?, Object?>>('chat')) ?? const <Map<Object?, Object?>>[])
+          ChatItem(m['id'] as String, m['body'] as String, DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt()),
+              mine: m['mine'] == true, file: m['file'] == true, size: (m['size'] as num?)?.toInt() ?? 0,
+              received: m['received'] == true, canOpen: m['canOpen'] == true),
+      ];
+
+  @override
+  Future<void> chatRemove(String id) => _ch.invokeMethod<void>('chatRemove', {'id': id});
+
+  @override
+  Future<bool> chatOpen(String id) async => await _ch.invokeMethod<bool>('chatOpen', {'id': id}) ?? false;
+
+  @override
+  Future<void> chatPick() => _ch.invokeMethod<void>('chatPick');
 
   @override
   Future<bool> filesShared() async => await _ch.invokeMethod<bool>('filesShared') ?? false;
@@ -1003,6 +1043,22 @@ class FakeEngine implements Engine {
   CommandResult sendTextValue = const CommandResult(1, null, waits: true);
   List<Outgoing> outboxValue = const [];
   bool filesSharedValue = false;
+  List<ChatItem> chatValue = const [];
+
+  @override
+  Future<List<ChatItem>> chat() async => chatValue;
+
+  @override
+  Future<void> chatRemove(String id) async => chatValue = [for (final c in chatValue) if (c.id != id) c];
+
+  @override
+  Future<bool> chatOpen(String id) async {
+    calls.add('chatOpen:$id');
+    return true;
+  }
+
+  @override
+  Future<void> chatPick() async => calls.add('chatPick');
 
   @override
   Future<CommandResult> sendText(String text) async {

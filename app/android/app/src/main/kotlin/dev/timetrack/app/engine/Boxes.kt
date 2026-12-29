@@ -1,6 +1,7 @@
 package dev.timetrack.app.engine
 
 import android.Manifest
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -46,10 +47,15 @@ object Boxes {
     private const val WORK = "timetrack-outbox"
     @Volatile private var outbox: Outbox? = null
     @Volatile private var inbox: Inbox? = null
+    @Volatile private var chat: ChatLog? = null
     private val copier = Executors.newSingleThreadExecutor()
 
     fun outbox(ctx: Context): Outbox = outbox ?: synchronized(this) {
         outbox ?: Outbox(File(ctx.applicationContext.filesDir, "outbox")).also { outbox = it }
+    }
+
+    fun chat(ctx: Context): ChatLog = chat ?: synchronized(this) {
+        chat ?: ChatLog(File(ctx.applicationContext.filesDir, "chat.json")).also { chat = it }
     }
 
     private fun inbox(ctx: Context): Inbox = inbox ?: synchronized(this) {
@@ -57,8 +63,33 @@ object Boxes {
     }
 
     /** Files shared from another app (Share → Send to laptop); returns how many there are. */
-    fun offer(ctx: Context, intent: Intent?): Int {
-        val uris = streams(intent)
+    fun offer(ctx: Context, intent: Intent?): Int = send(ctx, streams(intent))
+
+    /** Files picked with the chat's + button. */
+    fun picked(ctx: Context, data: Intent?): Int {
+        val clip = data?.clipData
+        val uris = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } else listOfNotNull(data?.data)
+        return send(ctx, uris.filter(::foreign))
+    }
+
+    /** Opens a received file, or a link, from the chat. */
+    fun open(activity: Activity, id: String): Boolean {
+        val item = chat(activity).all().firstOrNull { it.id == id } ?: return false
+        val view = when {
+            item.uri != null -> Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(item.uri), item.mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            BoxNotices.isLink(item.body) -> Intent(Intent.ACTION_VIEW, Uri.parse(item.body.trim()))
+            else -> return false
+        }
+        return try {
+            activity.startActivity(view)
+            true
+        } catch (e: RuntimeException) { // no app for it, or the file was deleted
+            false
+        }
+    }
+
+    private fun send(ctx: Context, uris: List<Uri>): Int {
         if (uris.isEmpty()) return 0
         val app = ctx.applicationContext
         if (KeystorePairingStore(app).load() == null) {
@@ -95,10 +126,11 @@ object Boxes {
                 else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)) ?: emptyList<Uri>()
             else -> emptyList()
         }
-        return uris.filterNotNull().filter {
-            it.scheme == ContentResolver.SCHEME_CONTENT && it.authority?.startsWith("dev.timetrack.app") != true
-        }
+        return uris.filterNotNull().filter(::foreign)
     }
+
+    private fun foreign(uri: Uri) =
+        uri.scheme == ContentResolver.SCHEME_CONTENT && uri.authority?.startsWith("dev.timetrack.app") != true
 
     private fun nameOf(resolver: ContentResolver, uri: Uri): String {
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
@@ -124,7 +156,10 @@ object Boxes {
         val app = ctx.applicationContext
         try {
             val info = KeystorePairingStore(app).load() ?: return
-            inbox(app).receive(RelayApi(info), info, AndroidSink(app))
+            val relay = RelayApi(info)
+            inbox(app).receive(relay, info, AndroidSink(app))
+            val waiting = chat(app).waiting()
+            if (waiting.isNotEmpty()) chat(app).markReceived(waiting, relay.listBox("laptop"))
         } catch (e: IOException) {
             Log.i(TAG, "receiving stopped: ${e.message}")
         } catch (e: RuntimeException) {
@@ -144,7 +179,11 @@ class SendWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         try {
             val sent = Boxes.outbox(ctx).sendAll(RelayApi(info), info, { isStopped },
                 progress = { BoxNotices.sending(ctx, it) },
-                failed = { BoxNotices.failed(ctx, "${it.name}: ${it.error}") })
+                failed = { BoxNotices.failed(ctx, "${it.name}: ${it.error}") },
+                delivered = {
+                    Boxes.chat(ctx).add(ChatItem(it.id, mine = true, file = true, body = it.name,
+                        atMs = System.currentTimeMillis(), size = it.size))
+                })
             BoxNotices.sent(ctx, sent)
             Result.success()
         } catch (e: RelayAuthException) {
@@ -199,12 +238,13 @@ private class AndroidSink(private val ctx: Context) : BoxSink {
             resolver.delete(uri, null, null)
             throw if (e is IOException) e else IOException("could not write the file", e)
         }
+        Boxes.chat(ctx).add(ChatItem(Box.newId(), mine = false, file = true, body = name, atMs = System.currentTimeMillis(),
+            size = size, uri = uri.toString(), mime = mime))
         BoxNotices.receivedFile(ctx, name, uri, mime)
     }
 
     override fun text(text: String) {
-        // a text only exists as its notification, so without one it stays on the relay
-        if (!BoxNotices.allowed(ctx)) throw IOException("notifications are off")
+        Boxes.chat(ctx).add(ChatItem(Box.newId(), mine = false, file = false, body = text, atMs = System.currentTimeMillis()))
         BoxNotices.receivedText(ctx, text)
     }
 
@@ -233,6 +273,8 @@ object BoxNotices {
     private const val SENDING_ID = 1
     private val LINK = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
 
+    fun isLink(text: String) = LINK.matches(text.trim())
+
     fun allowed(ctx: Context): Boolean =
         ctx.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true &&
             (Build.VERSION.SDK_INT < 33 ||
@@ -256,7 +298,7 @@ object BoxNotices {
         val b = builder(ctx, RECEIVED).setContentTitle("From laptop").setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
             .addAction(Notification.Action.Builder(null, "Copy", copyIt).build())
-        if (LINK.matches(text.trim())) {
+        if (isLink(text)) {
             val open = Intent(Intent.ACTION_VIEW, Uri.parse(text.trim())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             b.setContentIntent(PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_IMMUTABLE))
         } else {

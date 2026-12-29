@@ -467,7 +467,9 @@ class SyncEngineTest {
     @Test
     fun textWaitsForASleepingLaptopAndAnOldRelayGetsTheCommand() {
         relay().listeners = 0
-        assertEquals(CommandResult(0, null, waits = true), engine.sendText("hi", 0))
+        val logged = ArrayList<ChatItem>()
+        assertEquals(CommandResult(0, null, waits = true), engine.sendText("hi", 0) { logged += it })
+        assertEquals(relay().listBox("laptop"), logged.map { it.id }) // the id the ticks are looked up by
         assertEquals(1, relay().listBox("laptop").size)
         assertTrue(relay().cmds.isEmpty())
         relay().boxStatus = 404

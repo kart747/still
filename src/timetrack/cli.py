@@ -469,10 +469,10 @@ def send_cmd(items: Annotated[list[str], typer.Argument(help="Files, or the text
         client = RelayClient(rc.relay_url, rc.mailbox_id, rc.token)
         try:
             for path in files:
-                size = box.send_file(client, rc, path)
+                size = box.send_file(client, rc, path, conn=_conn())
                 console.print(f"sent {escape(path.name)} ({box.human_size(size)})")
             if not files:
-                box.send_text(client, rc, " ".join(items))
+                box.send_text(client, rc, " ".join(items), conn=_conn())
                 console.print("sent as text")
         finally:
             client.close()

@@ -66,6 +66,17 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
                 openSetting(call.argument<String>("which"))
                 result.success(null)
             }
+            "chatOpen" -> result.success(Boxes.open(activity, call.argument<String>("id") ?: ""))
+            "chatPick" -> {
+                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                try {
+                    activity.startActivityForResult(pick, PICK_REQUEST)
+                } catch (e: android.content.ActivityNotFoundException) {
+                    // no file picker on this device
+                }
+                result.success(null)
+            }
             "keepScreenOn" -> {
                 // DESK: window flags belong to the UI thread
                 if (call.argument<Boolean>("on") == true) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -123,9 +134,14 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
             ).toMap().also { DistractingApps.refresh(ctx) }
             "tap" -> engine.command(call.argument<String>("name") ?: "", call.argument<Map<String, Any?>>("args") ?: emptyMap(), 0).toMap()
             "awaitSnapshot" -> engine.awaitSnapshot(4_000)
-            "sendText" -> engine.sendText(call.argument<String>("text") ?: "", 10_000).toMap()
+            "sendText" -> engine.sendText(call.argument<String>("text") ?: "", 10_000) { Boxes.chat(ctx).add(it) }.toMap()
             "sharedText" -> SharedText.take()
             "filesShared" -> SharedText.takeFilesShared()
+            "chat" -> Boxes.chat(ctx).all().map { it.toMap() }
+            "chatRemove" -> {
+                Boxes.chat(ctx).remove(call.argument<String>("id") ?: "")
+                null
+            }
             "outbox" -> Boxes.outbox(ctx).list().map { it.toMap() }
             "outboxRemove" -> {
                 Boxes.outbox(ctx).remove(call.argument<String>("id") ?: "")
@@ -266,6 +282,7 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
 
     companion object {
         const val NAME = "timetrack/engine"
+        const val PICK_REQUEST = 7101
 
         /** Methods that talk to the relay; everything else is local and must stay quick. */
         val NETWORK = setOf("syncNow", "refresh", "command", "awaitSnapshot", "pair", "unpair")

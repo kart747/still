@@ -186,12 +186,17 @@ class SyncEngine(
      * Sends text to the laptop. It waits there while the laptop sleeps (listeners 0); a relay that
      * does not hold transfers yet gets the plain `send` command instead.
      */
-    fun sendText(text: String, waitMs: Long): CommandResult {
+    fun sendText(text: String, waitMs: Long, sent: (ChatItem) -> Unit = {}): CommandResult {
         val info = store.load() ?: return CommandResult(0, "not paired")
+        val id = Box.newId()
         return try {
-            CommandResult(Box.sendText(relayFor(info), info, text, clock()), null, waits = true)
+            val listeners = Box.sendText(relayFor(info), info, text, clock(), id)
+            sent(ChatItem(id, mine = true, file = false, body = text, atMs = clock()))
+            CommandResult(listeners, null, waits = true)
         } catch (e: RelayOutdatedException) {
-            command("send", mapOf("text" to text), waitMs)
+            command("send", mapOf("text" to text), waitMs).also {
+                if (it.listeners > 0) sent(ChatItem(id, mine = true, file = false, body = text, atMs = clock(), received = true))
+            }
         } catch (e: BoxException) {
             CommandResult(0, e.message)
         } catch (e: IOException) {

@@ -41,6 +41,16 @@ class MainActivity : FlutterActivity() {
         super.onPause()
     }
 
+    @Deprecated("FlutterActivity still reports results this way")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == EngineChannel.PICK_REQUEST) {
+            if (resultCode == RESULT_OK) Boxes.picked(this, data)
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     private fun offerFiles(intent: Intent?) {
         if (Boxes.offer(this, intent) > 0) SharedText.filesShared = true
     }

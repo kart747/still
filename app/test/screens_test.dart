@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:timetrack/day.dart';
 import 'package:timetrack/engine.dart';
 import 'package:timetrack/main.dart';
+import 'package:timetrack/screens/chat.dart';
 import 'package:timetrack/screens/laptop.dart';
 import 'package:timetrack/screens/setup.dart';
 import 'package:timetrack/screens/status.dart';
@@ -532,17 +533,17 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  Map<String, Object?> laptopJson({Map<String, Object?>? clipboard, String? screen = 'on'}) => {
+  Map<String, Object?> laptopJson({Map<String, Object?>? clipboard, String? screen = 'on', int volume = 50, bool muted = false}) => {
         'battery': 64, 'charging': true,
         'awake_since': DateTime.now().subtract(const Duration(hours: 3, minutes: 12)).millisecondsSinceEpoch,
         'screen': screen, 'locked_at': null,
         'media': {'title': 'Around the World', 'artist': 'Daft Punk', 'playing': true},
-        'clipboard': clipboard, 'last_cmd': null,
+        'clipboard': clipboard, 'last_cmd': null, 'volume': {'level': volume, 'muted': muted},
       };
 
-  Future<FakeEngine> laptopTab(WidgetTester tester, {Snapshot? snap, String? initialText}) async {
+  Future<FakeEngine> laptopTab(WidgetTester tester, {Snapshot? snap}) async {
     final e = FakeEngine()..snapshotValue = snap ?? demoSnapshot(laptop: laptopJson(), generatedAt: DateTime.now());
-    await tester.pumpWidget(wrap(LaptopScreen(engine: e, initialText: initialText)));
+    await tester.pumpWidget(wrap(LaptopScreen(engine: e)));
     await tester.pumpAndSettle();
     return e;
   }
@@ -604,18 +605,28 @@ void main() {
     expect(find.textContaining('laptop offline'), findsWidgets);
   });
 
-  tw('send_text_and_shared_text_prefills', (tester) async {
-    final e = await laptopTab(tester, initialText: 'https://example.com');
-    expect(find.text('https://example.com'), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const Key('send')));
-    await tester.tap(find.byKey(const Key('send')));
+  tw('volume_is_shown_moves_with_taps_and_settles_on_the_laptops_value', (tester) async {
+    final e = await laptopTab(tester);
+    expect(find.text('vol 50%'), findsOneWidget);
+    final gate = Completer<void>();
+    e.tapGate = gate.future;
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byKey(const Key('volume-up')));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('vol 60%'), findsOneWidget); // before the laptop has answered
+    e.snapshotValue = demoSnapshot(laptop: laptopJson(volume: 62), generatedAt: DateTime.now());
+    gate.complete();
     await tester.pumpAndSettle();
-    expect(e.sentTexts, ['https://example.com']);
-    expect(e.commands, isEmpty);
-    e.sendTextValue = const CommandResult(0, null, waits: true);
-    await tester.tap(find.byKey(const Key('send')));
+    expect(find.text('vol 62%'), findsOneWidget);
+    e.snapshotValue = demoSnapshot(laptop: laptopJson(volume: 62, muted: true), generatedAt: DateTime.now());
+    await tester.tap(find.byKey(const Key('volume-mute')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('laptop asleep'), findsWidgets);
+    expect(find.text('muted'), findsOneWidget);
+    e.commandValue = const CommandResult(0, null);
+    await tester.tap(find.byKey(const Key('volume-mute')));
+    await tester.pumpAndSettle();
+    expect(find.text('muted'), findsOneWidget); // offline: nothing changed there
   });
 
   tw('media_and_volume_taps_never_block_each_other', (tester) async {
@@ -636,47 +647,6 @@ void main() {
     expect(find.textContaining('laptop offline'), findsOneWidget);
   });
 
-  tw('shared_files_show_progress_until_sent', (tester) async {
-    final e = await laptopTab(tester);
-    e.outboxValue = const [Outgoing('a', 'photo.jpg', percent: 40), Outgoing('b', 'big.iso', error: 'too large')];
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(find.text('photo.jpg · 40%'), findsOneWidget);
-    expect(find.text('big.iso: too large'), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const Key('outgoing-remove-b')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('outgoing-remove-b')));
-    await tester.pumpAndSettle();
-    expect(e.outboxValue.single.id, 'a');
-    e.outboxValue = const [];
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('outgoing-a')), findsNothing);
-    await tester.drag(find.byType(ListView), const Offset(0, 2000));
-    await tester.pumpAndSettle();
-    expect(find.text('sent: photo.jpg'), findsOneWidget);
-  });
-
-  tw('shared_files_open_the_laptop_tab', (tester) async {
-    final e = FakeEngine()
-      ..snapshotValue = demoSnapshot(laptop: laptopJson(), generatedAt: DateTime.now())
-      ..filesSharedValue = true;
-    await tester.pumpWidget(TimetrackApp(engine: e));
-    await tester.pumpAndSettle();
-    expect(find.byType(LaptopScreen), findsOneWidget);
-  });
-
-  tw('shared_text_can_be_saved_for_later', (tester) async {
-    final e = await laptopTab(tester, initialText: ' https://example.com/read ');
-    expect(find.text('open on laptop'), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const Key('save-later')));
-    await tester.tap(find.byKey(const Key('save-later')));
-    await tester.pumpAndSettle();
-    expect(e.commands.single.$1, 'later_add');
-    expect(e.commands.single.$2, {'text': 'https://example.com/read'});
-    expect(find.text('saved for later on the laptop'), findsOneWidget);
-  });
-
   tw('later_lists_waiting_items_with_done', (tester) async {
     final now = DateTime.now();
     final e = await laptopTab(tester,
@@ -695,6 +665,8 @@ void main() {
     expect(find.text('23 waiting'), findsOneWidget);
     expect(find.text('https://example.com/a'), findsOneWidget);
     expect(find.text('5 min ago'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('later-done-7')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('later-done-7')));
     await tester.pumpAndSettle();
     expect(e.commands.single.$1, 'later_done');
@@ -727,12 +699,31 @@ void main() {
     expect(find.text('64% · charging'), findsOneWidget);
   });
 
-  tw('shared_text_opens_the_laptop_tab', (tester) async {
+  tw('shared_text_opens_the_chat_tab_once', (tester) async {
     final e = FakeEngine()
       ..snapshotValue = demoSnapshot(laptop: laptopJson(), generatedAt: DateTime.now())
       ..sharedTextValue = 'https://shared.example';
     await tester.pumpWidget(TimetrackApp(engine: e));
     await tester.pumpAndSettle();
+    expect(find.byType(ChatScreen), findsOneWidget);
     expect(find.text('https://shared.example'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('send-text')), 'https://shared.example edited');
+    await tester.tap(find.byKey(const Key('tab-chat')));
+    await tester.pumpAndSettle();
+    expect(find.text('https://shared.example edited'), findsOneWidget); // already here: nothing is lost
+    await tester.tap(find.byKey(const Key('tab-laptop')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tab-chat')));
+    await tester.pumpAndSettle();
+    expect(find.text('https://shared.example'), findsNothing);
+  });
+
+  tw('shared_files_open_the_chat_tab', (tester) async {
+    final e = FakeEngine()
+      ..snapshotValue = demoSnapshot(laptop: laptopJson(), generatedAt: DateTime.now())
+      ..filesSharedValue = true;
+    await tester.pumpWidget(TimetrackApp(engine: e));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatScreen), findsOneWidget);
   });
 }

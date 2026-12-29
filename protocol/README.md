@@ -48,7 +48,8 @@ The contract between the phone app, the relay (`relay/`) and the laptop client
    "work": {"last_productive": {"label": "VS Code", "at": 0}, "streak_s": 0, "productive_today_s": 0},
    "later": {"waiting": 3, "items": [{"id": 7, "text": "https://…", "added": 0}]},
    "laptop": {"battery": 0, "charging": false, "awake_since": 0, "screen": "on", "locked_at": null,
-              "media": {"title": "", "artist": "", "playing": false}, "clipboard": {"text": "", "at": 0},
+              "media": {"title": "", "artist": "", "playing": false},
+              "volume": {"level": 95, "muted": false}, "clipboard": {"text": "", "at": 0},
               "last_cmd": {"cmd": "", "ok": true, "at": 0}}}
   ```
   `productive_s`/`distracting_s` sum category score > 0 / < 0; an **open** is a run of one label on one device
@@ -70,8 +71,8 @@ The contract between the phone app, the relay (`relay/`) and the laptop client
   `later.waiting` counts undone items and `later.items` holds the newest 20 of them, newest first, `text` cut
   to 500 chars.
   These fields were added within schema 1: readers treat them as optional.
-  In `laptop`, any value may be `null`; `screen` and `locked_at` are what the phone last asked for, not read
-  back; `clipboard` appears only for 2 minutes after a `clip_get`.
+  In `laptop`, any value may be `null`; `screen` and `locked_at` are read from the laptop, or are what the
+  phone last asked for where that is not possible; `clipboard` appears only for 2 minutes after a `clip_get`.
   All timestamps are epoch **milliseconds** (int) or `null`; `now` may be `null`; `top` ≤ 15 entries; `days` covers the last 30 logical days.
 - **Pairing URI:** `"tt1:" + base64url_nopad(JSON {"relay_url","mailbox_id","token","key"})`; `mailbox_id` = 32 lowercase hex chars; `token` = 43-char base64url (32 random bytes); `key` = base64url_nopad(32 random bytes).
 - **Relay HTTP API** (all `Authorization: Bearer <token>` except enroll):

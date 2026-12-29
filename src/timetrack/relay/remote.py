@@ -28,6 +28,7 @@ TAP_MAX_AGE_MS = 15_000                 # media and volume: late taps would paus
 CLIP_KEEP_MS = 120_000
 TEXT_MAX = 10_000
 POWER_DIR = Path("/sys/class/power_supply")
+DRM_DIR = Path("/sys/class/drm")
 SINK = "@DEFAULT_AUDIO_SINK@"
 _LINK = re.compile(r"https?://[^\s]+", re.IGNORECASE)
 
@@ -269,8 +270,45 @@ def _media(run: Runner) -> dict | None:
     return {"title": title, "artist": artist, "playing": status == "Playing"}
 
 
+def _volume(run: Runner) -> dict | None:
+    ok, out = run(["wpctl", "get-volume", SINK], None)
+    m = re.match(r"Volume: (\d+(?:\.\d+)?)(.*)", out)
+    if not ok or not m:
+        return None
+    return {"level": round(float(m[1]) * 100), "muted": "[MUTED]" in m[2]}
+
+
+def _screen(conn: sqlite3.Connection, drm_dir: Path | None) -> str | None:
+    """'on' if any connected screen is lit. What the phone last asked for where that can't be read."""
+    lit = []
+    for out in sorted(drm_dir.glob("card*-*")) if drm_dir else []:
+        try:
+            if (out / "status").read_text().strip() == "connected":
+                lit.append((out / "dpms").read_text().strip() == "On")
+        except OSError:
+            continue
+    if not lit:
+        return _get(conn, "remote_screen")
+    return "on" if any(lit) else "off"
+
+
+def _locked_at(conn: sqlite3.Connection, now_ms: int, run: Runner) -> int | None:
+    """When the session was locked, or first seen locked; None once it is open again."""
+    at = _get(conn, "remote_locked_at")
+    ok, out = run(["loginctl", "show-session", "auto", "-p", "LockedHint", "--value"], None)
+    hint = out.strip() if ok else ""
+    if hint == "no" and at is not None:
+        at = None
+        _set(conn, "remote_locked_at", at)
+    elif hint == "yes" and at is None:
+        at = now_ms
+        _set(conn, "remote_locked_at", at)
+    return at
+
+
 def status(conn: sqlite3.Connection, now_ms: int, run: Runner | None = None,
-           power_dir: Path | None = POWER_DIR, awake_since_ms: int | None = None) -> dict:
+           power_dir: Path | None = POWER_DIR, drm_dir: Path | None = DRM_DIR,
+           awake_since_ms: int | None = None) -> dict:
     """The snapshot's `laptop` object."""
     run = run or default_runner
     level, charging = _battery(power_dir)
@@ -281,9 +319,10 @@ def status(conn: sqlite3.Connection, now_ms: int, run: Runner | None = None,
         "battery": level,
         "charging": charging,
         "awake_since": awake_since_ms,
-        "screen": _get(conn, "remote_screen"),
-        "locked_at": _get(conn, "remote_locked_at"),
         "media": _media(run),
+        "volume": _volume(run),
+        "locked_at": _locked_at(conn, now_ms, run),
+        "screen": _screen(conn, drm_dir),
         "clipboard": clip,
         "last_cmd": _get(conn, "remote_last_cmd"),
     }

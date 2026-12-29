@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'engine.dart';
+import 'screens/chat.dart';
 import 'screens/desk.dart';
 import 'screens/focus.dart';
 import 'screens/laptop.dart';
@@ -61,11 +62,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _takeShared();
   }
 
-  /// Text shared from another app opens the LAPTOP tab with it ready to send; files send themselves.
+  /// Text shared from another app opens the CHAT tab with it ready to send; files send themselves.
   Future<void> _takeShared() async {
     String? text;
     try {
-      if (await widget.engine.filesShared() && mounted) setState(() => _tab = 3);
+      if (await widget.engine.filesShared() && mounted) setState(() => _tab = 4);
       text = await widget.engine.sharedText();
     } catch (_) {
       return;
@@ -73,7 +74,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (text == null || !mounted) return;
     setState(() {
       _shared = text;
-      _tab = 3;
+      _tab = 4;
     });
   }
 
@@ -141,23 +142,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           // Focus is built fresh when opened, like Status, so it shows the session as it is now.
           _page(1, _tab == 1 ? FocusScreen(engine: widget.engine, onOpenDesk: _openDesk) : const SizedBox(), motion),
           _page(2, _tab == 2 ? StatusScreen(engine: widget.engine, onOpenSetup: _openSetup, onOpenFocus: _openFocus) : const SizedBox(), motion),
-          _page(3, _tab == 3 ? LaptopScreen(key: ValueKey(_shared), engine: widget.engine, initialText: _shared) : const SizedBox(),
-              motion),
+          _page(3, _tab == 3 ? LaptopScreen(engine: widget.engine) : const SizedBox(), motion),
+          _page(4, _tab == 4 ? ChatScreen(key: ValueKey(_shared), engine: widget.engine, initialText: _shared) : const SizedBox(), motion),
         ]),
       ),
-      bottomNavigationBar: _TabBar(index: _tab, motion: motion, onTap: (i) => setState(() => _tab = i)),
+      bottomNavigationBar: _TabBar(index: _tab, motion: motion, onTap: (i) => setState(() {
+        if (i != _tab) _shared = null; // sent or left: it does not come back with the next visit
+        _tab = i;
+      })),
     );
   }
 }
 
-/// TODAY · FOCUS · STATUS · LAPTOP as text, with a 1 px line sliding under the selected one.
+/// TODAY · FOCUS · STATUS · LAPTOP · CHAT as text, with a 1 px line sliding under the selected one.
 class _TabBar extends StatelessWidget {
   const _TabBar({required this.index, required this.motion, required this.onTap});
   final int index;
   final bool motion;
   final ValueChanged<int> onTap;
 
-  static const _labels = ['TODAY', 'FOCUS', 'STATUS', 'LAPTOP'];
+  static const _labels = ['TODAY', 'FOCUS', 'STATUS', 'LAPTOP', 'CHAT'];
 
   @override
   Widget build(BuildContext context) {
