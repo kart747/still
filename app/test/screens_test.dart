@@ -532,12 +532,12 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  Map<String, Object?> laptopJson({Map<String, Object?>? clipboard, String? screen = 'on'}) => {
+  Map<String, Object?> laptopJson({Map<String, Object?>? clipboard, String? screen = 'on', int volume = 50, bool muted = false}) => {
         'battery': 64, 'charging': true,
         'awake_since': DateTime.now().subtract(const Duration(hours: 3, minutes: 12)).millisecondsSinceEpoch,
         'screen': screen, 'locked_at': null,
         'media': {'title': 'Around the World', 'artist': 'Daft Punk', 'playing': true},
-        'clipboard': clipboard, 'last_cmd': null,
+        'clipboard': clipboard, 'last_cmd': null, 'volume': {'level': volume, 'muted': muted},
       };
 
   Future<FakeEngine> laptopTab(WidgetTester tester, {Snapshot? snap, String? initialText}) async {
@@ -616,6 +616,30 @@ void main() {
     await tester.tap(find.byKey(const Key('send')));
     await tester.pumpAndSettle();
     expect(find.textContaining('laptop asleep'), findsWidgets);
+  });
+
+  tw('volume_is_shown_moves_with_taps_and_settles_on_the_laptops_value', (tester) async {
+    final e = await laptopTab(tester);
+    expect(find.text('vol 50%'), findsOneWidget);
+    final gate = Completer<void>();
+    e.tapGate = gate.future;
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byKey(const Key('volume-up')));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('vol 60%'), findsOneWidget); // before the laptop has answered
+    e.snapshotValue = demoSnapshot(laptop: laptopJson(volume: 62), generatedAt: DateTime.now());
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('vol 62%'), findsOneWidget);
+    e.snapshotValue = demoSnapshot(laptop: laptopJson(volume: 62, muted: true), generatedAt: DateTime.now());
+    await tester.tap(find.byKey(const Key('volume-mute')));
+    await tester.pumpAndSettle();
+    expect(find.text('muted'), findsOneWidget);
+    e.commandValue = const CommandResult(0, null);
+    await tester.tap(find.byKey(const Key('volume-mute')));
+    await tester.pumpAndSettle();
+    expect(find.text('muted'), findsOneWidget); // offline: nothing changed there
   });
 
   tw('media_and_volume_taps_never_block_each_other', (tester) async {

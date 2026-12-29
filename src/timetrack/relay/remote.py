@@ -269,6 +269,14 @@ def _media(run: Runner) -> dict | None:
     return {"title": title, "artist": artist, "playing": status == "Playing"}
 
 
+def _volume(run: Runner) -> dict | None:
+    ok, out = run(["wpctl", "get-volume", SINK], None)
+    m = re.match(r"Volume: (\d+(?:\.\d+)?)(.*)", out)
+    if not ok or not m:
+        return None
+    return {"level": round(float(m[1]) * 100), "muted": "[MUTED]" in m[2]}
+
+
 def status(conn: sqlite3.Connection, now_ms: int, run: Runner | None = None,
            power_dir: Path | None = POWER_DIR, awake_since_ms: int | None = None) -> dict:
     """The snapshot's `laptop` object."""
@@ -284,6 +292,7 @@ def status(conn: sqlite3.Connection, now_ms: int, run: Runner | None = None,
         "screen": _get(conn, "remote_screen"),
         "locked_at": _get(conn, "remote_locked_at"),
         "media": _media(run),
+        "volume": _volume(run),
         "clipboard": clip,
         "last_cmd": _get(conn, "remote_last_cmd"),
     }

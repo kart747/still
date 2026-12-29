@@ -115,7 +115,7 @@ class Today {
 /// What the laptop reports about itself (snapshot `laptop`); every part may be missing.
 class LaptopStatus {
   const LaptopStatus({this.battery, this.charging, this.awakeSince, this.screen, this.lockedAt, this.media,
-      this.clipboard, this.lastCmd});
+      this.clipboard, this.lastCmd, this.volume, this.muted = false});
   final int? battery;
   final bool? charging;
   final DateTime? awakeSince, lockedAt;
@@ -126,8 +126,12 @@ class LaptopStatus {
   final LaptopClipboard? clipboard;
   final LaptopCommand? lastCmd;
 
+  /// Percent (over 100 is possible); null from a laptop that does not report it.
+  final int? volume;
+  final bool muted;
+
   factory LaptopStatus.fromJson(Map<String, dynamic> j) {
-    final m = j['media'], c = j['clipboard'], l = j['last_cmd'];
+    final m = j['media'], c = j['clipboard'], l = j['last_cmd'], v = j['volume'];
     final charging = j['charging'];
     return LaptopStatus(
       battery: _intOrNull(j['battery']),
@@ -138,6 +142,8 @@ class LaptopStatus {
       media: m is Map ? LaptopMedia(_str(m['title']), _str(m['artist']), m['playing'] == true) : null,
       clipboard: c is Map && c['text'] is String ? LaptopClipboard(c['text'] as String, _ms(c['at'])) : null,
       lastCmd: l is Map ? LaptopCommand(_str(l['cmd']), l['ok'] == true, _ms(l['at'])) : null,
+      volume: v is Map ? _intOrNull(v['level']) : null,
+      muted: v is Map && v['muted'] == true,
     );
   }
 }

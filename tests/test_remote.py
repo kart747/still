@@ -149,6 +149,15 @@ def test_status_reports_battery_screen_lock_media_and_clipboard_only_briefly(con
     assert later["clipboard"] is None
 
 
+@pytest.mark.parametrize(("out", "volume"), [
+    ("Volume: 0.95\n", {"level": 95, "muted": False}), ("Volume: 0.40 [MUTED]\n", {"level": 40, "muted": True}),
+    ("Volume: 1.05\n", {"level": 105, "muted": False}), ("", None), ("nonsense", None),
+])
+def test_status_reports_the_volume(conn, out, volume):
+    st = remote.status(conn, NOW_MS, Runner(outputs={"wpctl": (True, out)}), power_dir=None)
+    assert st["volume"] == volume
+
+
 def test_status_without_battery_or_player(conn, tmp_path):
     st = remote.status(conn, NOW_MS, Runner(fail={"playerctl"}), power_dir=tmp_path / "none")
     assert st["battery"] is None and st["charging"] is None and st["media"] is None

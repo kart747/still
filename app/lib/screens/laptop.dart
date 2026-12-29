@@ -28,6 +28,11 @@ class _LaptopScreenState extends State<LaptopScreen> {
   String? _busy;
   String? _msg;
   bool _copied = false;
+
+  /// The volume as tapped here, shown until the laptop reports the real one.
+  int? _volume;
+  bool? _muted;
+  int _tapsOut = 0;
   List<Outgoing> _outbox = const [];
   Timer? _outboxTimer;
   late final TextEditingController _text = TextEditingController(text: widget.initialText ?? '');
@@ -91,6 +96,15 @@ class _LaptopScreenState extends State<LaptopScreen> {
 
   /// Media and volume: the buttons stay usable, so quick taps in a row all count.
   Future<void> _tap(String name, Map<String, Object?> args) async {
+    final l = _snap?.laptop;
+    if (name == 'volume' && l?.volume != null) {
+      setState(() {
+        final v = _volume ?? l!.volume!, muted = _muted ?? l!.muted;
+        _volume = switch (args['action']) { 'up' => v + 5, 'down' => v < 5 ? 0 : v - 5, _ => v };
+        _muted = args['action'] == 'mute' ? !muted : muted;
+      });
+    }
+    _tapsOut++;
     String? msg;
     try {
       final r = await widget.engine.tap(name, args);
@@ -104,13 +118,17 @@ class _LaptopScreenState extends State<LaptopScreen> {
     }
     if (!mounted) return;
     setState(() => _msg = msg);
-    if (msg != null || name != 'media') return;
-    try {
-      await widget.engine.awaitSnapshot(); // the new title and play state
-    } catch (_) {
-      return;
+    // only the last of several quick taps asks the laptop for the new title, play state and volume
+    if (--_tapsOut > 0) return;
+    if (msg == null) {
+      try {
+        await widget.engine.awaitSnapshot();
+      } catch (_) {
+        // the cached one is shown again
+      }
+      await _load();
     }
-    await _load();
+    if (mounted && _tapsOut == 0) setState(() => _volume = _muted = null);
   }
 
   Future<void> _send(String name, [Map<String, Object?> args = const {}, String? done]) =>
@@ -176,6 +194,20 @@ class _LaptopScreenState extends State<LaptopScreen> {
       ),
     );
   }
+
+  Widget _volumeLevel(int volume, bool muted) => Row(children: [
+        SizedBox(
+          width: 90,
+          height: 4,
+          child: LinearProgressIndicator(
+            value: (volume / 100).clamp(0.0, 1.0),
+            backgroundColor: Mono.cell,
+            color: muted ? Mono.dim : Mono.white,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Text(muted ? 'muted' : 'vol $volume%', key: const Key('volume-level'), style: _mid.copyWith(fontSize: 11)),
+      ]);
 
   Widget _section(String title, List<Widget> children, {Widget? trailing}) => Padding(
         padding: const EdgeInsets.only(top: 22),
@@ -306,7 +338,7 @@ class _LaptopScreenState extends State<LaptopScreen> {
               _btn('volume-mute', 'mute', () => _tap('volume', const {'action': 'mute'})),
               _btn('volume-up', 'vol +', () => _tap('volume', const {'action': 'up'})),
             ]),
-          ]),
+          ], trailing: (_volume ?? l?.volume) == null ? null : _volumeLevel((_volume ?? l?.volume)!, _muted ?? l?.muted ?? false)),
           _section('SEND TO LAPTOP', [
             TextField(
               key: const Key('send-text'),

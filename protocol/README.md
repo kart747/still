@@ -48,7 +48,8 @@ The contract between the phone app, the relay (`relay/`) and the laptop client
    "work": {"last_productive": {"label": "VS Code", "at": 0}, "streak_s": 0, "productive_today_s": 0},
    "later": {"waiting": 3, "items": [{"id": 7, "text": "https://…", "added": 0}]},
    "laptop": {"battery": 0, "charging": false, "awake_since": 0, "screen": "on", "locked_at": null,
-              "media": {"title": "", "artist": "", "playing": false}, "clipboard": {"text": "", "at": 0},
+              "media": {"title": "", "artist": "", "playing": false},
+              "volume": {"level": 95, "muted": false}, "clipboard": {"text": "", "at": 0},
               "last_cmd": {"cmd": "", "ok": true, "at": 0}}}
   ```
   `productive_s`/`distracting_s` sum category score > 0 / < 0; an **open** is a run of one label on one device
