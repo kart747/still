@@ -50,11 +50,12 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- Share → timetrack: send text or a link to the laptop -->
+            <!-- Share → timetrack: send text, a link or any files to the laptop -->
             <intent-filter android:label="Send to laptop">
                 <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
                 <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="text/plain"/>
+                <data android:mimeType="*/*"/>
             </intent-filter>
         </activity>
         <!-- Pause screen over distracting apps; launched by WatchService, never from recents. -->
@@ -126,6 +127,10 @@
         <!-- The widget's taps and the cause chips: our own PendingIntents only. -->
         <receiver
             android:name=".focus.StressActionReceiver"
+            android:exported="false" />
+        <!-- The Copy button on text from the laptop: our own PendingIntents only. -->
+        <receiver
+            android:name=".engine.CopyReceiver"
             android:exported="false" />
         <!-- Session alarm and "+5 min": our own PendingIntents only. -->
         <receiver

@@ -61,8 +61,11 @@ class FakeRelay(val info: PairingInfo) : Relay {
     val boxPuts = ArrayList<Int>()
     var failBoxAfter = Int.MAX_VALUE
 
+    var boxStatus = 0
+
     private fun boxCall() {
         check()
+        if (boxStatus != 0) throw RelayStatusException(boxStatus, "refused")
         if (failBoxAfter-- <= 0) throw IOException("relay went away")
     }
 
@@ -447,6 +450,19 @@ class SyncEngineTest {
             .put("blob_b64u", Crypto.b64u(relay().up.getValue(1)))
             .put("lines", org.json.JSONArray(sample))
             .toString())
+    }
+
+    @Test
+    fun textWaitsForASleepingLaptopAndAnOldRelayGetsTheCommand() {
+        relay().listeners = 0
+        assertEquals(CommandResult(0, null, waits = true), engine.sendText("hi", 0))
+        assertEquals(1, relay().listBox("laptop").size)
+        assertTrue(relay().cmds.isEmpty())
+        relay().boxStatus = 404
+        assertFalse(engine.sendText("hi", 0).waits)
+        assertEquals("send", relay().command(relay().cmds.keys.single()).getString("cmd"))
+        relay().boxStatus = 507
+        assertTrue(engine.sendText("hi", 0).error!!.contains("waiting"))
     }
 
     @Test

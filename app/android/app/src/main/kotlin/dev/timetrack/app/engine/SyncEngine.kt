@@ -44,8 +44,8 @@ data class Status(
  * the round (S2): the laptop treats a late seq below one it has already seen as a duplicate.
  */
 /** How a remote-control command went: laptops that heard it (0 = offline), or what failed. */
-data class CommandResult(val listeners: Int, val error: String?) {
-    fun toMap(): Map<String, Any?> = mapOf("listeners" to listeners, "error" to error)
+data class CommandResult(val listeners: Int, val error: String?, val waits: Boolean = false) {
+    fun toMap(): Map<String, Any?> = mapOf("listeners" to listeners, "error" to error, "waits" to waits)
 }
 
 class SyncEngine(
@@ -160,6 +160,23 @@ class SyncEngine(
             CommandResult(0, e.message ?: "network error")
         } catch (e: CryptoException) {
             CommandResult(0, e.message ?: "bad snapshot")
+        }
+    }
+
+    /**
+     * Sends text to the laptop. It waits there while the laptop sleeps (listeners 0); a relay that
+     * does not hold transfers yet gets the plain `send` command instead.
+     */
+    fun sendText(text: String, waitMs: Long): CommandResult {
+        val info = store.load() ?: return CommandResult(0, "not paired")
+        return try {
+            CommandResult(Box.sendText(relayFor(info), info, text, clock()), null, waits = true)
+        } catch (e: RelayOutdatedException) {
+            command("send", mapOf("text" to text), waitMs)
+        } catch (e: BoxException) {
+            CommandResult(0, e.message)
+        } catch (e: IOException) {
+            CommandResult(0, e.message ?: "network error")
         }
     }
 

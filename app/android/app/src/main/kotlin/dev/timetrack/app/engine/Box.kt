@@ -12,7 +12,10 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** Sending again will not fix this; the message is for the user. */
-class BoxException(message: String) : Exception(message)
+open class BoxException(message: String) : Exception(message)
+
+/** The relay was deployed before it could hold transfers. */
+class RelayOutdatedException : BoxException("the relay needs updating (see relay/README.md)")
 
 /**
  * Files and text sent between the phone and the laptop (protocol/README.md, "box"); mirrors
@@ -50,7 +53,7 @@ object Box {
         relay.putBox("laptop", id, part, blob)
     } catch (e: RelayStatusException) {
         throw when (e.code) {
-            404 -> BoxException("the relay needs updating (see relay/README.md)")
+            404 -> RelayOutdatedException()
             413 -> BoxException("too large for the relay")
             507 -> BoxException("too much is already waiting for the laptop")
             else -> e

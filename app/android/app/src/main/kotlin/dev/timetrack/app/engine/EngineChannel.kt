@@ -111,7 +111,14 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
                 call.argument<Map<String, Any?>>("args") ?: emptyMap(),
                 10_000,
             ).toMap().also { DistractingApps.refresh(ctx) }
+            "sendText" -> engine.sendText(call.argument<String>("text") ?: "", 10_000).toMap()
             "sharedText" -> SharedText.take()
+            "filesShared" -> SharedText.takeFilesShared()
+            "outbox" -> Boxes.outbox(ctx).list().map { it.toMap() }
+            "outboxRemove" -> {
+                Boxes.outbox(ctx).remove(call.argument<String>("id") ?: "")
+                null
+            }
             "focus" -> {
                 GreyHours.reconcile(ctx) // opening the settings also heals a missed alarm
                 WatchService.sync(ctx) // and starts the pause watcher once its permission is given
@@ -249,6 +256,6 @@ class EngineChannel(private val activity: Activity, messenger: BinaryMessenger) 
         const val NAME = "timetrack/engine"
 
         /** Methods that talk to the relay; everything else is local and must stay quick. */
-        val NETWORK = setOf("syncNow", "refresh", "command", "pair", "unpair")
+        val NETWORK = setOf("syncNow", "refresh", "command", "sendText", "pair", "unpair")
     }
 }
