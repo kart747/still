@@ -158,11 +158,12 @@ shows. Wire format: [`protocol/README.md`](protocol/README.md).
 
 ### Sending things between phone and laptop
 
-- **Phone → laptop:** in any app, Share → **Send to laptop**. Files land in `Downloads/still`
-  (`relay.download_dir` in `config.yaml` changes that). Text and links open in the app first: tap
-  *open on laptop* to copy the text there, or open the link.
-- **Laptop → phone:** `timetrack send photo.jpg`, `timetrack send some text`, or the dashboard's
-  **Send** tab. Files land in the phone's `Downloads/still`; text is a notification with *Copy*.
+- **Phone:** the **CHAT** tab. Type and send, or tap **+** for photos and files. From any other app,
+  Share → **Send to laptop**.
+- **Laptop:** the dashboard's **Chat** tab, or `timetrack send photo.jpg` / `timetrack send some text`.
+- **Where it lands:** files in `Downloads/still` on both (`relay.download_dir` in `config.yaml` changes the
+  laptop's). Text to the laptop is copied there, and a link opens; text to the phone is a notification
+  with *Copy*, and is in the chat.
 
 Everything is end-to-end encrypted, waits on the relay for up to 7 days if the other device is off,
 and is deleted from it once received. Text that waited more than 2 minutes goes to the laptop's *Later*
