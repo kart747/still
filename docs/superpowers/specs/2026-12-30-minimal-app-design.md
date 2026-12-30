@@ -10,7 +10,7 @@ liked because it is black and minimal. The laptop should be the same, with even 
 ## Goals
 
 - One glance answers "how is today going?".
-- 4 tabs: TODAY, WEEK, LATER, CHAT. Black, JetBrains Mono, white and grey, one red for distracting time.
+- 5 tabs: TODAY, WEEK, FOCUS, LATER, CHAT. Black, JetBrains Mono, white and grey, one red for distracting time.
 - `timetrack app` (and the `still` launcher) opens it.
 
 **Non-goals:** changing the phone app, the collector, the relay or what is recorded; redrawing every old chart.
@@ -50,8 +50,13 @@ the bottom right.
 
 **CHAT.** What the current tab does: history, ticks, text, files up to 100 MB, Open, Copy, Remove. Off in the demo.
 
-**Details.** Opens the existing Streamlit dashboard, started only when asked for. Timeline, trends, heatmap, focus,
-goals and category fixes stay there unchanged, and `timetrack dashboard` still works.
+**FOCUS.** Pick 25, 50 or 90 minutes to start a session; then a large countdown, a line that fills up, time on task,
+time distracted and slips, and "stop". Below the choices: deep work for the last 7 days as thin bars.
+
+**Details.** A screen inside the app, from Week: each goal as seven squares, a weekday by hour grid of distracting
+time, and up to five unsorted apps with a category picker (off in the demo, which would change the real rules). It
+replaces the first version's link, which opened the Streamlit dashboard as a web page. Trends, insights and the
+session table remain in `timetrack dashboard`.
 
 **Empty and error states.** No data: "0m", an empty line and "nothing recorded yet". Server gone: "not connected", and the
 page retries.
@@ -63,8 +68,8 @@ page retries.
 - Read: `/api/today`, `/api/week`, `/api/later`, `/api/chat`. Totals reuse the code that builds the phone's
   summary, so laptop and phone agree. Today refreshes every 30 s, chat every 4 s, only while the window is visible.
 - Write: later done, chat send, chat remove, open a received file (by chat id, never by a path from the page),
-  start details. These call the functions the current tabs call.
-- Port 8502; the old dashboard keeps 8501. The demo uses 8512 and 8511, so it never shares a window with real data. `timetrack app --port` sets the new app's port.
+  start and stop focus, sort an app. These call the functions the current tabs call.
+- Port 8502; the old dashboard keeps 8501. The demo uses 8512, so it never shares a window with real data. `timetrack app --port` sets the new app's port.
 
 **Safety.** Listens on 127.0.0.1 only. Rejects requests whose Host is not its own, and writes whose Origin is not its
 own, so another website cannot read the data or send files. Titles and messages are inserted as text, never HTML.

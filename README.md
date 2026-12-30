@@ -13,7 +13,7 @@ if you use it, and (optionally) Ollama on localhost. The laptop opens no listeni
 
 ![The app: the week as seven bars (demo data)](docs/images/app-week.png)
 
-The full dashboard, one click away:
+The full dashboard (`timetrack dashboard`), with every chart:
 
 ![Dashboard overview: screen time, top time sinks and categories (demo data)](docs/images/dashboard-overview.png)
 
@@ -50,7 +50,7 @@ Uninstall: `uv run timetrack uninstall-service` (data is kept).
 | `timetrack top --by app\|site\|category -d 30` | ranked time sinks with % change |
 | `timetrack insights [-d 7] [--llm]` | insight cards, suggestions, deep work, goals, heatmap |
 | `timetrack dashboard` | Streamlit dashboard on http://127.0.0.1:8501 (localhost only, Streamlit telemetry off) |
-| `timetrack app` | Open still in its own window (chrome `--app`): today, your apps, the week, later and chat. "details" on Week opens the full dashboard. Local server on http://127.0.0.1:8502, localhost only |
+| `timetrack app` | Open still in its own window (chrome `--app`): today, your apps, the week (with goals, slip hours and unsorted apps under "details"), focus sessions, later and chat. It never opens the Streamlit dashboard. Local server on http://127.0.0.1:8502, localhost only |
 | `timetrack install-app` | Add **still** to the app launcher with its icon (writes `~/.local/share/applications/timetrack.desktop`, replacing `install-launcher`'s) |
 | `timetrack report [--llm]` | weekly markdown + PNGs in `~/.local/share/timetrack/reports/YYYY-Www/` |
 | `timetrack uncategorized` / `recategorize` | find unclassified time; re-apply rules to history |
