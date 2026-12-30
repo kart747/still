@@ -1,4 +1,4 @@
-"""What the app window shows, as plain dicts: one day (line + receipt) and the last seven days.
+"""What the app window shows, as plain dicts: one day (line + receipt), the last seven days, focus and details.
 
 Times are epoch milliseconds. Totals follow the phone summary: laptop and phone time are added.
 """
@@ -11,7 +11,8 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 
 from .. import sites
-from ..insights import data
+from ..categories import UNCATEGORIZED, Categorizer, uncategorized_items
+from ..insights import data, engine
 from ..relay import snapshot
 
 JOIN_S = 60                 # the same app again within this is one stretch on the line
@@ -99,3 +100,38 @@ def week_view(conn: sqlite3.Connection, last: date, cfg: dict) -> dict:
         "distracting_s": bad,
         "change": (bad - bad_before) / bad_before if bad_before else None,
     }
+
+
+UNSORTED = 5
+
+
+def focus_session(conn: sqlite3.Connection, now: float, cfg: dict) -> dict | None:
+    """The running focus session, or the last one for 12 hours after it ended."""
+    return snapshot._focus(conn, conn, now, cfg)
+
+
+def recent_view(conn: sqlite3.Connection, last: date, cfg: dict) -> dict:
+    """Seven days of deep work, goals, distracting hours and apps without a category."""
+    first = last - timedelta(days=6)
+    bounds = data.period_bounds(first, last, cfg)
+    df = data.load(conn, *bounds, cfg=cfg)
+    blocks = engine.deep_work(df, cfg)
+    heat = engine.heatmap(df)
+    hour, per_day, weekdays = engine.worst_window(heat)
+    goals = engine.goals(df, data.load_phone_events(conn, *bounds), blocks, first, last, cfg) if len(df) else []
+    return {
+        "deep": [{"date": r.day.isoformat(), "seconds": round(r.hours * 3600)}
+                 for r in engine.deep_work_daily(blocks, first, last).itertuples()],
+        "goals": [{"name": g["name"], "met": [bool(m) for m in g["met"]], "days": [d.isoformat() for d in g["days"]]}
+                  for g in goals],
+        "heat": [[round(float(v), 1) for v in row] for row in heat.values],
+        "worst": {"hour": hour, "minutes": round(per_day), "weekdays": weekdays} if per_day >= 1 else None,
+        "unsorted": [{"field": i["field"], "key": i["key"], "device": i["device"], "seconds": round(float(i["dur"])),
+                      "label": i["key"] if i["field"] == "title" else str(i["label"])}
+                     for i in unsorted_items(df)],
+        "categories": [c.name for c in Categorizer().categories],
+    }
+
+
+def unsorted_items(df: pd.DataFrame) -> list[dict]:
+    return uncategorized_items(df[df["category"] == UNCATEGORIZED], UNSORTED)

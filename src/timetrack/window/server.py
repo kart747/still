@@ -12,13 +12,14 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .. import config as cfgmod
-from .. import db, desktop
+from .. import db
+from ..categories import Categorizer, add_rule, recategorize
 from ..dashboard import chat, later
 from ..insights import data
 from ..relay import box, remote
@@ -28,7 +29,7 @@ from . import view
 log = logging.getLogger(__name__)
 
 JSON_MAX = 256 * 1024
-WEEK_TTL_S = 60             # two weeks of sessions take about a second to read
+KEEP_S = 60                 # a week or two of sessions takes about a second to read
 STATIC = Path(__file__).parent / "static"
 SHARED = Path(__file__).parent.parent / "dashboard" / "static"
 FILES = {
@@ -62,16 +63,6 @@ class Upload:
         if len(piece) < want:
             raise box.BoxError("the upload was cut off")
         return piece
-
-
-def start_dashboard(demo: bool) -> str:
-    """The Streamlit dashboard ("details"), started if it is not up; returns its url."""
-    port = desktop.dashboard_port(demo)
-    if not desktop.is_up(port):
-        desktop.spawn("dashboard", port, demo)
-        if not desktop.wait_up(port):
-            raise Refused(500, "the dashboard did not start")
-    return f"http://127.0.0.1:{port}"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -151,7 +142,13 @@ class Handler(BaseHTTPRequestHandler):
                 day = date.fromisoformat(query["date"]) if "date" in query else data.today()
                 self._json({**view.day_view(conn, day, time.time(), cfgmod.config()), "demo": self.server.demo})
             elif path == "/api/week":
-                self._json(self.server.week(conn))
+                self._json({**self.server.kept("week", conn, view.week_view), "demo": self.server.demo})
+            elif path == "/api/details":
+                recent = self.server.kept("recent", conn, view.recent_view)
+                self._json({k: v for k, v in recent.items() if k != "deep"} | {"can_sort": not self.server.demo, "demo": self.server.demo})
+            elif path == "/api/focus":
+                self._json({"session": view.focus_session(conn, time.time(), cfgmod.config()),
+                            "deep": self.server.kept("recent", conn, view.recent_view)["deep"], "demo": self.server.demo})
             elif path == "/api/later":
                 self._json([{"id": i.id, "text": i.text, "added": i.added, "link": i.link} for i in later.items(conn)])
             elif path == "/api/chat":
@@ -180,12 +177,19 @@ class Handler(BaseHTTPRequestHandler):
     def _post(self, path: str, query: dict) -> None:
         if self.headers.get("Origin") != f"http://{self.headers['Host']}":
             raise Refused(403, "wrong origin")
-        if path == "/api/details":
-            return self._json({"url": self.server.details(self.server.demo)})
         conn = self.server.connect()
         try:
             if path == "/api/later/done":
                 db.later_done(conn, self._id(), time.time())
+            elif path == "/api/focus/start":
+                minutes = self._body().get("minutes")
+                if type(minutes) is not int or not remote.FOCUS_MIN <= minutes <= remote.FOCUS_MAX:
+                    raise Refused(400, f"a focus session is {remote.FOCUS_MIN} to {remote.FOCUS_MAX} minutes")
+                remote.start_focus(conn, time.time(), minutes, "laptop")
+            elif path == "/api/focus/stop":
+                remote.stop_focus(conn, time.time())
+            elif path == "/api/sort":
+                self._sort(conn, self._body())
             elif path == "/api/chat/remove":
                 db.chat_remove(conn, self._id())
             elif path == "/api/chat/open":
@@ -212,29 +216,52 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             conn.close()
 
+    def _sort(self, conn: sqlite3.Connection, asked: dict) -> None:
+        """Put one listed app in a category. The rule is built here, never taken from the page."""
+        if self.server.demo:
+            raise Refused(403, "sorting is off in the demo: it would change your real categories")
+        category = asked.get("category")
+        with self.server.sorting:
+            if category not in [c.name for c in Categorizer().categories]:
+                raise Refused(400, "no such category")
+            today = data.today()
+            df = data.load(conn, *data.period_bounds(today - timedelta(days=6), today))
+            item = next((i for i in view.unsorted_items(df) if all(i[k] == asked.get(k) for k in ("field", "key", "device"))), None)
+            if item is None:
+                raise Refused(404, "that one is already sorted")
+            add_rule(category, item["field"], item["regex"])
+            recategorize(conn, Categorizer())
+            self.server.forget()
+
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port: int, demo: bool, client_factory, details: Callable[[bool], str]):
+    def __init__(self, port: int, demo: bool, client_factory):
         super().__init__(("127.0.0.1", port), Handler)
         port = self.server_address[1]
         self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
-        self.demo, self.client_factory, self.details = demo, client_factory, details
-        self._week: tuple[float, date, dict] | None = None
-        self._week_lock = threading.Lock()
+        self.demo, self.client_factory = demo, client_factory
+        self.sorting = threading.Lock()
+        self._kept: dict[str, tuple[float, date, dict]] = {}
+        self._lock = threading.Lock()
 
     def connect(self) -> sqlite3.Connection:
         return db.connect(cfgmod.db_path(self.demo))
 
-    def week(self, conn: sqlite3.Connection) -> dict:
+    def kept(self, name: str, conn: sqlite3.Connection, build: Callable) -> dict:
         today = data.today()
-        with self._week_lock:
-            if self._week is None or self._week[1] != today or time.monotonic() - self._week[0] > WEEK_TTL_S:
-                self._week = (time.monotonic(), today, view.week_view(conn, today, cfgmod.config()))
-            return self._week[2]
+        with self._lock:
+            at, day, value = self._kept.get(name, (0.0, None, {}))
+            if day != today or time.monotonic() - at > KEEP_S:
+                value = build(conn, today, cfgmod.config())
+                self._kept[name] = (time.monotonic(), today, value)
+            return value
+
+    def forget(self) -> None:
+        with self._lock:
+            self._kept.clear()
 
 
-def make_server(port: int, demo: bool = False, client_factory=chat.RelayClient,
-                details: Callable[[bool], str] = start_dashboard) -> Server:
-    return Server(port, demo, client_factory, details)
+def make_server(port: int, demo: bool = False, client_factory=chat.RelayClient) -> Server:
+    return Server(port, demo, client_factory)

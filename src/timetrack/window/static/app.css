@@ -70,6 +70,34 @@ main {flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar
 .bars button:hover i b, .bars button:focus-visible i b {width: 16px;}
 .bars button:hover, .bars .now {color: var(--white);}
 
+/* focus */
+.starts {display: flex; justify-content: center; gap: clamp(32px, 8vw, 110px);}
+.starts .big {font-size: clamp(56px, 11vw, 150px); color: var(--quiet); transition: color .12s;}
+.starts .big:hover, .starts .big:focus-visible {color: var(--white);}
+.through {max-width: 1000px; height: 8px; margin: 52px auto 0; display: flex; align-items: center;
+  background: linear-gradient(var(--line), var(--line)) center / 100% 2px no-repeat;}
+.through b {height: 8px; background: var(--white);}
+.bars.low {margin-top: 56px;}
+.bars.low i {height: min(130px, 16vh);}
+.bars.low i b {min-height: 0;}
+
+/* details */
+.details {width: 100%; max-width: 620px; margin: auto; padding: 0 0 24px;}
+.details h2 {font-size: 13px; font-weight: 400; color: var(--quiet); margin: 34px 0 10px;}
+.details h2:first-child {margin-top: 0;}
+.goal {display: flex; align-items: center; gap: 24px; padding: 7px 0;}
+.goal > span:first-child {flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+.goal .quiet {white-space: nowrap; min-width: 56px; text-align: right;}
+.marks {display: flex; gap: 5px;}
+.marks i {width: 12px; height: 12px; border: 1px solid var(--dash);}
+.marks .met {background: var(--white); border-color: var(--white);}
+.goal select {width: 150px; font: inherit; font-size: 13px; color: var(--mid); background: var(--black); border: 1px solid var(--line); padding: 4px 6px;}
+.goal select:disabled {opacity: .5;}
+.heat {display: grid; grid-template-columns: 44px repeat(24, 1fr); gap: 3px; margin-bottom: 12px; font-size: 13px; color: var(--quiet); align-items: center;}
+.heat i {height: 16px; background: #121214;}
+.heat i b {display: block; height: 100%; background: var(--red);}
+.heat em {grid-column: span 6; font-style: normal;}
+
 /* later and chat */
 .list {width: 100%; max-width: 620px; margin: 24px auto; list-style: none; padding: 0;}
 .list li {padding: 18px 0; border-bottom: 1px solid var(--line);}
@@ -90,7 +118,7 @@ main {flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar
 .write textarea::placeholder {color: var(--quiet); opacity: 1;}
 
 @media (max-width: 640px) {
-  header, footer {padding: 20px;} main {padding: 0 20px;} nav {gap: 16px;}
+  header, footer {padding: 20px;} main {padding: 0 20px;} nav {gap: 12px; letter-spacing: .04em;}
   .receipt .total span:last-child {font-size: 48px;} .bars button {width: 40px;}
 }
 @media (prefers-reduced-motion: reduce) {

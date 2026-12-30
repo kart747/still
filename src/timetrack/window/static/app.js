@@ -141,21 +141,96 @@ function drawWeek(w) {
   });
   rest();
   left.textContent = "last 7 days";
-  right.replaceChildren(el("button", {onclick: details}, "details ›"));
+  right.replaceChildren(el("button", {onclick: () => { location.hash = "details"; }}, "details ›"));
   main.replaceChildren(el("div", {class: "middle week"}, el("div", {class: "big"}, time(w.total_s)), said, el("div", {class: "bars"}, ...bars)));
 }
 
-async function details() {
-  const tab = window.open("about:blank");         // opened now: a browser blocks windows opened long after the click
-  say("opening the full dashboard…");
-  try {
-    const {url} = await ask("/api/details", {});
-    if (tab) tab.location = url; else location.href = url;
-    say("");
-  } catch (e) {
-    tab?.close();
-    say(e.message);
+// ---- focus
+const remaining = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+let tick = 0;
+function drawFocus({session: s, deep}) {
+  clearInterval(tick);
+  const slips = s && `${time(s.productive_s)} on task · ${time(s.distracted_s)} distracted · ${s.slips} ${s.slips === 1 ? "slip" : "slips"}`;
+  if (s && s.active && s.until > Date.now()) {
+    const big = el("div", {class: "big", role: "timer"}), done = el("b");
+    const count = () => {
+      const now = Date.now();
+      big.textContent = remaining(s.until - now);
+      done.style.width = `${Math.min(100, ((now - s.started) / (s.until - s.started)) * 100)}%`;
+      if (now >= s.until) { clearInterval(tick); drawn = ""; refresh(); }
+    };
+    tick = setInterval(count, 1000);
+    count();
+    left.textContent = `● focusing until ${clock(s.until)}`;
+    right.replaceChildren(el("button", {onclick: () => doing(async () => { await ask("/api/focus/stop", {}); await load(); })}, "stop"));
+    main.replaceChildren(el("div", {class: "middle"}, big, el("div", {class: "through"}, done), el("p", {class: s.distracted_s ? "said red" : "said quiet"}, slips)));
+    return;
   }
+  const said = el("p", {class: "said"});
+  const rest = () => { said.className = "said"; said.textContent = `${time(deep[deep.length - 1].seconds)} deep work today`; };
+  const max = Math.max(1, ...deep.map((d) => d.seconds));
+  const bars = deep.map((d, i) => {
+    const bar = el("b"), text = `${dayName(d.date, true)} · ${time(d.seconds)} deep work`;
+    bar.style.height = `${Math.max(d.seconds ? 1 : 0, (d.seconds / max) * 100)}%`;
+    const show = () => { said.textContent = text; };
+    return el("button", {class: i === deep.length - 1 ? "now" : "", "aria-label": text, onclick: show, onpointerenter: show, onfocus: show,
+      onpointerleave: rest, onblur: rest}, el("i", {}, bar), dayName(d.date));
+  });
+  rest();
+  left.textContent = s ? `last session: ${slips}` : "deep work: long stretches on task, without a break";
+  right.replaceChildren();
+  const start = (m) => el("button", {class: "big", "aria-label": `Focus for ${m} minutes`,
+    onclick: () => doing(async () => { await ask("/api/focus/start", {minutes: m}); await load(); })}, String(m));
+  main.replaceChildren(el("div", {class: "middle focus"}, el("div", {class: "starts"}, start(25), start(50), start(90)),
+    el("p", {class: "said quiet"}, "pick your minutes to start"), el("div", {class: "bars low"}, ...bars), said));
+}
+
+// ---- details
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const hour = (h) => `${String(h % 24).padStart(2, "0")}:00`;
+function drawDetails(d) {
+  left.replaceChildren(el("button", {onclick: () => { location.hash = "week"; }}, "‹ back"));
+  right.replaceChildren();
+  const parts = [];
+  if (d.goals.length) {
+    parts.push(el("h2", {}, "goals"), ...d.goals.map((g) => {
+      const n = g.met.filter(Boolean).length;
+      return el("div", {class: "goal"}, el("span", {}, g.name),
+        el("span", {class: "marks", "aria-hidden": "true"}, ...g.met.map((m, i) => el("i", {class: m ? "met" : "", title: `${dayName(g.days[i], true)}: ${m ? "met" : "missed"}`}))),
+        el("span", {class: "quiet"}, `${n} of ${g.met.length}`));
+    }));
+  }
+  const max = Math.max(...d.heat.flat());
+  if (max > 0) {
+    const w = d.worst, plain = w ? `mostly ${hour(w.hour)} to ${hour(w.hour + 2)}${w.weekdays.length ? `, ${w.weekdays.join(", ").toLowerCase()}` : ""}` : "";
+    const said = el("p", {class: "quiet"}, plain);
+    const grid = el("div", {class: "heat", role: "img", "aria-label": `When you get distracted: ${plain || "no clear pattern"}`, onpointerleave: () => { said.textContent = plain; }});
+    d.heat.forEach((row, day) => {
+      grid.append(el("span", {}, DAYS[day]));
+      row.forEach((v, h) => {
+        const cell = el("i", {onpointerenter: () => { said.textContent = `${DAYS[day]} ${hour(h)} · ${Math.round(v)}m distracting`; }}), fill = el("b");
+        fill.style.opacity = v ? 0.15 + 0.85 * (v / max) : 0;
+        cell.append(fill);
+        grid.append(cell);
+      });
+    });
+    grid.append(el("span"), ...[0, 6, 12, 18].map((h) => el("em", {}, String(h).padStart(2, "0"))));
+    parts.push(el("h2", {}, "when you slip"), grid, said);
+  }
+  if (d.unsorted.length) {
+    parts.push(el("h2", {}, "not sorted yet"), ...d.unsorted.map((u) => {
+      const pick = el("select", {"aria-label": `Category for ${u.label}`, disabled: !d.can_sort}, el("option", {value: ""}, "sort…"), ...d.categories.map((c) => el("option", {}, c)));
+      pick.addEventListener("change", async () => {
+        if (!pick.value) return;
+        pick.disabled = true;
+        say("sorting…");
+        const ok = await doing(async () => { await ask("/api/sort", {field: u.field, key: u.key, device: u.device, category: pick.value}); pick.blur(); await load(); });
+        if (!ok) { pick.disabled = false; pick.value = ""; }
+      });
+      return el("div", {class: "goal"}, el("span", {title: u.label}, u.label), el("span", {class: "quiet"}, time(u.seconds)), pick);
+    }));
+  }
+  main.replaceChildren(parts.length ? el("div", {class: "details"}, ...parts) : el("p", {class: "middle quiet"}, "nothing to show yet"));
 }
 
 // ---- later
@@ -163,7 +238,7 @@ const link = (url) => el("a", {class: "act", href: url, target: "_blank", rel: "
 function drawLater(items) {
   left.textContent = `${items.length} waiting`;
   right.replaceChildren();
-  if (!items.length) return main.replaceChildren(el("p", {class: "middle quiet"}, "nothing saved for later"));
+  if (!items.length) return main.replaceChildren(el("p", {class: "middle quiet"}, "nothing saved. share a link to still on your phone and it waits here."));
   main.replaceChildren(el("ul", {class: "list"}, ...items.map((i) => el("li", {},
     el("div", {class: "meta"}, el("span", {}, i.added), i.link && link(i.link),
       el("button", {class: "act", onclick: () => doing(async () => { await ask("/api/later/done", {id: i.id}); await load(); })}, "done")),
@@ -246,19 +321,21 @@ const page = () => location.hash.slice(1) || "today";
 async function load() {
   const p = page(), first = p !== shown, mine = ++turn;
   const day = /^day\/(\d{4}-\d\d-\d\d)$/.exec(p);
-  const path = day ? `/api/day?date=${day[1]}` : {week: "/api/week", later: "/api/later", chat: first ? "/api/chat" : "/api/chat?check=1"}[p] || "/api/day";
+  const path = day ? `/api/day?date=${day[1]}` : {week: "/api/week", focus: "/api/focus", details: "/api/details", later: "/api/later", chat: first ? "/api/chat" : "/api/chat?check=1"}[p] || "/api/day";
   const d = await ask(path);
   if (mine !== turn || p !== page()) return;      // a newer answer is on its way
   if (d.demo !== undefined) document.getElementById("demo").hidden = !d.demo;
   const now = JSON.stringify(d);
   if (!first && now === drawn && p !== "chat") return;
-  if (!first && p !== "chat" && main.querySelector(":hover:is(svg, .bars button), svg:focus, .bars button:focus")) return;   // being read
-  if (first) { chat = null; main.scrollTop = 0; }
+  if (!first && p !== "chat" && main.querySelector(":hover:is(svg, .bars button), svg:focus, .bars button:focus, select:focus, .heat:hover")) return;   // being read
+  if (first) { chat = null; clearInterval(tick); main.scrollTop = 0; }
   shown = p;
   drawn = now;
   if (day) drawReceipt(d, first, "week");
   else if (p === "apps") drawReceipt(d, first, "today");
   else if (p === "week") drawWeek(d);
+  else if (p === "focus") drawFocus(d);
+  else if (p === "details") drawDetails(d);
   else if (p === "later") drawLater(d);
   else if (p === "chat") drawChat(d);
   else drawToday(d);
@@ -277,7 +354,7 @@ async function refresh() {
   timer = setTimeout(refresh, problem.textContent === "not connected" || page() === "chat" ? 4000 : 30000);
 }
 function turnTo() {
-  const p = page(), tab = p === "apps" ? "today" : p.startsWith("day/") ? "week" : p;
+  const p = page(), tab = p === "apps" ? "today" : p === "details" || p.startsWith("day/") ? "week" : p;
   for (const a of document.querySelectorAll("nav a")) {
     if (a.hash === `#${tab}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
@@ -289,6 +366,6 @@ document.addEventListener("visibilitychange", refresh);
 addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (page() === "apps") location.hash = "today";
-  else if (page().startsWith("day/")) location.hash = "week";
+  else if (page() === "details" || page().startsWith("day/")) location.hash = "week";
 });
 turnTo();

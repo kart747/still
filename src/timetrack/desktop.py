@@ -64,10 +64,6 @@ def app_port(demo: bool) -> int:
     return 8512 if demo else 8502
 
 
-def dashboard_port(demo: bool) -> int:
-    return 8511 if demo else 8501
-
-
 def spawn(command: str, port: int, demo: bool) -> None:
     """Run `timetrack <command>` in the background; it outlives the window."""
     cmd = [sys.executable, "-m", "timetrack", *(["--demo"] if demo else []), command, "--port", str(port)]

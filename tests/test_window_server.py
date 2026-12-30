@@ -45,7 +45,7 @@ def serve(tmp_path, monkeypatch, demo=False):
     monkeypatch.setenv("TIMETRACK_DB", str(tmp_path / "w.db"))
     monkeypatch.setattr(cfgmod, "db_path", lambda demo=False: tmp_path / "w.db")
     pairing.save(pairing.RelayConfig("https://relay.example", MAILBOX, "T" * 43, bytes(range(32)), "enroll"))
-    server = make_server(0, demo, lambda *a: relay, lambda demo: f"details:{demo}")
+    server = make_server(0, demo, lambda *a: relay)
     threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     return Web(server, relay, db.connect(tmp_path / "w.db"))
 
@@ -154,8 +154,42 @@ def test_the_demo_cannot_send(tmp_path, monkeypatch):
         assert web.post("/api/chat/text", {"text": "hi"})[0] == 403
         assert web.post("/api/chat/file?name=a", raw=b"x")[0] == 403
         assert web.get("/api/chat")[1] == {"demo": True, "items": []}
-        assert web.post("/api/details")[1] == {"url": "details:True"}
+        assert web.post("/api/sort", {})[0] == 403
+        assert web.get("/api/details")[1]["can_sort"] is False
         assert web.relay.list_box("phone") == []
     finally:
         web.server.shutdown()
         web.server.server_close()
+
+
+def test_a_focus_session_starts_and_stops(web):
+    assert web.get("/api/focus")[1]["session"] is None
+    for bad in (4, 181, "25", True, None):
+        assert web.post("/api/focus/start", {"minutes": bad})[0] == 400
+    assert web.post("/api/focus/start", {"minutes": 25})[0] == 200
+    s = web.get("/api/focus")[1]["session"]
+    assert s["active"] and s["until"] - s["started"] == 25 * 60_000
+    assert db.get_meta(web.conn, "focus_source") == "laptop"
+    assert web.post("/api/focus/stop")[0] == 200
+    f = web.get("/api/focus")[1]
+    assert not f["session"]["active"] and len(f["deep"]) == 7
+
+
+def test_sorting_an_app_applies_to_the_past_and_only_to_listed_ones(web, tmp_path, monkeypatch):
+    monkeypatch.setattr(cfgmod, "CONFIG_DIR", tmp_path / "cfg")
+    cfgmod.reload()
+    try:
+        now = time.time()
+        db.insert_session(web.conn, db.Session(now - 600, now, "laptop", "odd.app(1)", category="Uncategorized", score=0))
+        u = web.get("/api/details")[1]["unsorted"]
+        assert [(i["field"], i["key"]) for i in u] == [("app", "odd.app(1)")]
+        ask = {"field": "app", "key": "odd.app(1)", "device": "laptop", "category": "Learning"}
+        assert web.post("/api/sort", {**ask, "category": "Nope"})[0] == 400
+        assert web.post("/api/sort", {**ask, "key": ".*"})[0] == 404
+        assert web.post("/api/sort", ask)[0] == 200
+        assert web.conn.execute("SELECT category FROM sessions").fetchone()[0] == "Learning"
+        assert web.get("/api/details")[1]["unsorted"] == []          # not the kept answer
+        assert web.post("/api/sort", ask)[0] == 404
+    finally:
+        monkeypatch.undo()
+        cfgmod.reload()

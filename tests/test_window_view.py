@@ -104,3 +104,18 @@ def test_week_sums_and_change(conn):
     w = view.week_view(conn, DAY, CFG)
     assert (w["total_s"], w["distracting_s"], w["change"]) == (3 * 3600, 3600, -0.5)
     assert w["days"][-1] == {"date": "2026-12-16", "total_s": 3 * 3600, "distracting_s": 3600}
+
+
+def test_recent_deep_work_goals_and_slips(conn):
+    add(conn, at(9), at(10))
+    add(conn, at(21), at(21, 30), app="com.instagram.android", score=-2, device="phone", category="Social/Distraction")
+    r = view.recent_view(conn, DAY, CFG)
+    assert r["deep"][-1] == {"date": "2026-12-16", "seconds": 3600}
+    goal = next(g for g in r["goals"] if g["name"].startswith("Social"))
+    assert goal["met"] == [True] * 7
+    assert r["heat"][DAY.weekday()][21] == 30 and r["worst"]["hour"] in (20, 21)
+
+
+def test_recent_with_nothing_recorded(conn):
+    r = view.recent_view(conn, DAY, CFG)
+    assert (r["goals"], r["worst"], r["unsorted"], len(r["deep"])) == ([], None, [], 7)
