@@ -1,4 +1,4 @@
-"""Open the dashboard like a desktop app (a chrome --app window) and install its launcher."""
+"""Open still like a desktop app (a chrome --app window) and install its launcher."""
 
 from __future__ import annotations
 
@@ -59,16 +59,31 @@ def wait_up(port: int, timeout: float = 30) -> bool:
     return False
 
 
-def open_app(port: int, demo: bool = False) -> str:
-    """Start the dashboard if it is not up, then open the window. Returns the url; raises RuntimeError."""
+def app_port(demo: bool) -> int:
+    """The demo has its own ports, so its window never shows real data, or the other way round."""
+    return 8512 if demo else 8502
+
+
+def dashboard_port(demo: bool) -> int:
+    return 8511 if demo else 8501
+
+
+def spawn(command: str, port: int, demo: bool) -> None:
+    """Run `timetrack <command>` in the background; it outlives the window."""
+    cmd = [sys.executable, "-m", "timetrack", *(["--demo"] if demo else []), command, "--port", str(port)]
+    subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def open_app(port: int | None = None, demo: bool = False) -> str:
+    """Start the app's server if it is not up, then open the window. Returns the url; raises RuntimeError."""
+    port = port or app_port(demo)
     chrome = find_chrome()
     if not chrome:
         raise RuntimeError("no google-chrome or chromium found on PATH")
     if not is_up(port):
-        cmd = [sys.executable, "-m", "timetrack", *(["--demo"] if demo else []), "dashboard", "--port", str(port)]
-        subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        spawn("window", port, demo)
         if not wait_up(port):
-            raise RuntimeError(f"the dashboard did not come up on port {port}")
+            raise RuntimeError(f"still did not start on port {port}")
     url = f"http://127.0.0.1:{port}"
     PROFILE.mkdir(parents=True, exist_ok=True)
     subprocess.Popen(chrome_command(chrome, url), start_new_session=True,
