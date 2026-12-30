@@ -64,7 +64,7 @@ page retries.
   summary, so laptop and phone agree. Today refreshes every 30 s, chat every 4 s, only while the window is visible.
 - Write: later done, chat send, chat remove, open a received file (by chat id, never by a path from the page),
   start details. These call the functions the current tabs call.
-- Port 8502; the old dashboard keeps 8501. `timetrack app --port` sets the new app's port.
+- Port 8502; the old dashboard keeps 8501. The demo uses 8512 and 8511, so it never shares a window with real data. `timetrack app --port` sets the new app's port.
 
 **Safety.** Listens on 127.0.0.1 only. Rejects requests whose Host is not its own, and writes whose Origin is not its
 own, so another website cannot read the data or send files. Titles and messages are inserted as text, never HTML.

@@ -25,24 +25,24 @@ the page on 127.0.0.1; `window/static/` is the page. The Streamlit dashboard sta
 
 ### Task 1: numbers (`window/view.py`, `tests/test_window_view.py`)
 
-- [ ] `segments(df) -> [{"start", "end", "label", "distracting"}]` in epoch ms: distracting wins an overlap; the same
+- [x] `segments(df) -> [{"start", "end", "label", "distracting"}]` in epoch ms: distracting wins an overlap; the same
       app within 60 s is one segment.
-- [ ] `receipt(df, n=6) -> [{"label", "minutes", "distracting"}]`: top n and "other"; minutes sum to the total's.
-- [ ] `day_view(conn, day, now, cfg)`: total, distracting, axis (whole hour of the first activity, at least 8 h),
+- [x] `receipt(df, n=6) -> [{"label", "minutes", "distracting"}]`: top n and "other"; minutes sum to the total's.
+- [x] `day_view(conn, day, now, cfg)`: total, distracting, axis (whole hour of the first activity, at least 8 h),
       segments, receipt, current app. Totals equal the phone summary's.
-- [ ] `week_view(conn, last, cfg)`: 7 days, totals, change in distracting time or None without a week before.
+- [x] `week_view(conn, last, cfg)`: 7 days, totals, change in distracting time or None without a week before.
 
 ### Task 2: server (`window/server.py`, `tests/test_window_server.py`)
 
-- [ ] `make_server(port, demo, **hooks) -> ThreadingHTTPServer`; GET `/api/day?date=`, `/api/week`, `/api/later`,
+- [x] `make_server(port, demo, **hooks) -> ThreadingHTTPServer`; GET `/api/day?date=`, `/api/week`, `/api/later`,
       `/api/chat[?check=1]` and a fixed list of static files.
-- [ ] POST `/api/later/done`, `/api/chat/text`, `/api/chat/file?name=`, `/api/chat/remove`, `/api/chat/open`,
+- [x] POST `/api/later/done`, `/api/chat/text`, `/api/chat/file?name=`, `/api/chat/remove`, `/api/chat/open`,
       `/api/details`; 403 on a wrong Host or Origin, 413 over 100 MB, sending refused in the demo.
 
 ### Task 3: page (`window/static/`)
 
-- [ ] The four tabs, the receipt, keyboard use, reduced motion, "not connected". Checked in a browser with demo data.
+- [x] The four tabs, the receipt, keyboard use, reduced motion, "not connected". Checked in a browser with demo data.
 
 ### Task 4: launch and docs
 
-- [ ] `timetrack window` runs the server; `timetrack app` starts it and opens the window; README updated.
+- [x] `timetrack window` runs the server; `timetrack app` starts it and opens the window; README updated.
