@@ -193,3 +193,11 @@ def test_sorting_an_app_applies_to_the_past_and_only_to_listed_ones(web, tmp_pat
     finally:
         monkeypatch.undo()
         cfgmod.reload()
+
+
+def test_saves_for_later(web):
+    assert web.post("/api/later/add", {"text": " read https://example.com \n"})[0] == 200
+    for bad in ("  ", None, 5, "x" * 10_001):
+        assert web.post("/api/later/add", {"text": bad})[0] == 400
+    assert web.post("/api/later/add", {"text": "x"}, Origin="http://evil.example")[0] == 403
+    assert [i["text"] for i in web.get("/api/later")[1]] == ["read https://example.com"]

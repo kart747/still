@@ -181,6 +181,13 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/later/done":
                 db.later_done(conn, self._id(), time.time())
+            elif path == "/api/later/add":
+                text = self._body().get("text")
+                if not isinstance(text, str) or not text.strip():
+                    raise Refused(400, "nothing to save")
+                if len(text) > remote.TEXT_MAX:
+                    raise Refused(400, f"text is over {remote.TEXT_MAX:,} characters")
+                db.add_later(conn, text.strip(), time.time())
             elif path == "/api/focus/start":
                 minutes = self._body().get("minutes")
                 if type(minutes) is not int or not remote.FOCUS_MIN <= minutes <= remote.FOCUS_MAX:

@@ -235,14 +235,33 @@ function drawDetails(d) {
 
 // ---- later
 const link = (url) => el("a", {class: "act", href: url, target: "_blank", rel: "noopener noreferrer"}, "open");
+let later = null;                                 // the open Later page: what is typed survives a refresh
+function openLater() {
+  const box = el("textarea", {rows: 1, maxlength: 10000, "aria-label": "Save for later", placeholder: "save a link or a note for later"});
+  let busy = false;
+  const save = async () => {
+    const text = box.value;
+    if (busy || !text.trim()) return;
+    busy = true;
+    await doing(async () => { await ask("/api/later/add", {text}); if (box.value === text) box.value = ""; await load(); });
+    busy = false;
+  };
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); save(); }
+  });
+  later = {list: el("ul", {class: "list"})};
+  main.replaceChildren(later.list, el("div", {class: "write"}, box, el("button", {class: "act", onclick: save}, "save")));
+  box.focus();
+}
 function drawLater(items) {
+  if (!later) openLater();
   left.textContent = `${items.length} waiting`;
   right.replaceChildren();
-  if (!items.length) return main.replaceChildren(el("p", {class: "middle quiet"}, "nothing saved. in the phone app's chat, write something and tap save for later."));
-  main.replaceChildren(el("ul", {class: "list"}, ...items.map((i) => el("li", {},
+  later.list.replaceChildren(...(items.length ? items.map((i) => el("li", {},
     el("div", {class: "meta"}, el("span", {}, i.added), i.link && link(i.link),
       el("button", {class: "act", onclick: () => doing(async () => { await ask("/api/later/done", {id: i.id}); await load(); })}, "done")),
-    el("p", {class: "body"}, i.text.length > 2000 ? `${i.text.slice(0, 2000)}…` : i.text)))));
+    el("p", {class: "body"}, i.text.length > 2000 ? `${i.text.slice(0, 2000)}…` : i.text)))
+    : [el("li", {class: "quiet"}, "Nothing saved. Write below, or in the phone app's chat tap save for later.")]));
 }
 
 // ---- chat
@@ -328,7 +347,7 @@ async function load() {
   const now = JSON.stringify(d);
   if (!first && now === drawn && p !== "chat") return;
   if (!first && p !== "chat" && main.querySelector(":hover:is(svg, .bars button), svg:focus, .bars button:focus, select:focus, .heat:hover")) return;   // being read
-  if (first) { chat = null; clearInterval(tick); main.scrollTop = 0; }
+  if (first) { chat = later = null; clearInterval(tick); main.scrollTop = 0; }
   shown = p;
   drawn = now;
   if (day) drawReceipt(d, first, "week");

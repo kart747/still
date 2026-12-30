@@ -46,7 +46,7 @@ before; then seven thin bars, one per day, distracting time in red at the foot. 
 numbers; clicking it opens that day's receipt. No change is shown when the week before has no data. "details" is at
 the bottom right.
 
-**LATER.** The waiting items, each with Open (http and https links only) and Done.
+**LATER.** A box to add a link or note, and the waiting items, each with Open (http and https links only) and Done.
 
 **CHAT.** What the current tab does: history, ticks, text, files up to 100 MB, Open, Copy, Remove. Off in the demo.
 
@@ -67,7 +67,7 @@ page retries.
   dependency, no build step, nothing loaded from the internet.
 - Read: `/api/today`, `/api/week`, `/api/later`, `/api/chat`. Totals reuse the code that builds the phone's
   summary, so laptop and phone agree. Today refreshes every 30 s, chat every 4 s, only while the window is visible.
-- Write: later done, chat send, chat remove, open a received file (by chat id, never by a path from the page),
+- Write: later add and done, chat send, chat remove, open a received file (by chat id, never by a path from the page),
   start and stop focus, sort an app. These call the functions the current tabs call.
 - Port 8502; the old dashboard keeps 8501. The demo uses 8512, so it never shares a window with real data. `timetrack app --port` sets the new app's port.
 
