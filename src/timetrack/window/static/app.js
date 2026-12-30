@@ -238,7 +238,7 @@ const link = (url) => el("a", {class: "act", href: url, target: "_blank", rel: "
 function drawLater(items) {
   left.textContent = `${items.length} waiting`;
   right.replaceChildren();
-  if (!items.length) return main.replaceChildren(el("p", {class: "middle quiet"}, "nothing saved. share a link to still on your phone and it waits here."));
+  if (!items.length) return main.replaceChildren(el("p", {class: "middle quiet"}, "nothing saved. in the phone app's chat, write something and tap save for later."));
   main.replaceChildren(el("ul", {class: "list"}, ...items.map((i) => el("li", {},
     el("div", {class: "meta"}, el("span", {}, i.added), i.link && link(i.link),
       el("button", {class: "act", onclick: () => doing(async () => { await ask("/api/later/done", {id: i.id}); await load(); })}, "done")),
