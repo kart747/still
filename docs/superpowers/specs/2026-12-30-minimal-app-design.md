@@ -1,6 +1,6 @@
 # A minimal laptop app for still
 
-Status: draft, waiting for approval.
+Status: approved 2026-12-30.
 
 ## Why
 
@@ -41,8 +41,10 @@ desktop, device, metro map. The eye and the colourful ones were turned down; the
 **APPS.** "apps", or a click on the number, swaps in the black receipt: date, top 6 apps and "other", total,
 distracting, "no refunds on time". Distracting apps are red. Esc goes back. It prints in line by line, once per opening.
 
-**WEEK.** The same line, one row per day for 7 days on a shared time axis, with each day's total and distracting time.
-Below: distracting, total and unlocks against the 7 days before. Click a day for its receipt.
+**WEEK.** The week's total, very large; one red line with the distracting time and its change against the 7 days
+before; then seven thin bars, one per day, distracting time in red at the foot. Pointing at a bar shows that day's
+numbers; clicking it opens that day's receipt. No change is shown when the week before has no data. "details" is at
+the bottom right.
 
 **LATER.** The waiting items, each with Open (http and https links only) and Done.
 
