@@ -1,6 +1,6 @@
 """Paths and YAML config loading.
 
-User files in ~/.config/timetrack override the packaged defaults key by key
+User files in ~/.config/timetrack (%APPDATA%\\timetrack on Windows) override the packaged defaults key by key
 (top-level), so a user config only needs the sections it changes.
 """
 
@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from functools import cache
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+WINDOWS = sys.platform == "win32"
 DEFAULTS_DIR = Path(__file__).parent / "defaults"
 
 
@@ -21,6 +23,9 @@ def _xdg(var: str, fallback: str) -> Path:
     return Path(os.environ.get(var) or Path.home() / fallback)
 
 
+if WINDOWS:
+    os.environ.setdefault("XDG_CONFIG_HOME", os.environ.get("APPDATA", ""))
+    os.environ.setdefault("XDG_DATA_HOME", os.environ.get("LOCALAPPDATA", ""))
 CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config") / "timetrack"
 DATA_DIR = _xdg("XDG_DATA_HOME", ".local/share") / "timetrack"
 DB_PATH = DATA_DIR / "timetrack.db"
@@ -36,11 +41,11 @@ def db_path(demo: bool = False) -> Path:
 
 
 def _load(name: str) -> dict[str, Any]:
-    with open(DEFAULTS_DIR / name) as f:
+    with open(DEFAULTS_DIR / name, encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
     user = CONFIG_DIR / name
     if user.exists():
-        with open(user) as f:
+        with open(user, encoding="utf-8") as f:
             data.update(yaml.safe_load(f) or {})
     return data
 
