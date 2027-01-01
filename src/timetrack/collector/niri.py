@@ -9,16 +9,14 @@ Focus becomes null while the overview is open or on an empty workspace.
 
 from __future__ import annotations
 
+import asyncio
 import glob
+import json
 import os
-from dataclasses import dataclass
+from collections.abc import AsyncIterator
 from typing import Any
 
-
-@dataclass(frozen=True)
-class Focus:
-    app_id: str
-    title: str
+from .focus import Focus
 
 
 class NiriState:
@@ -63,3 +61,24 @@ def socket_path() -> str | None:
     runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
     candidates = glob.glob(os.path.join(runtime, "niri.*.sock"))
     return max(candidates, key=os.path.getmtime) if candidates else None
+
+
+async def events() -> AsyncIterator[Focus | None]:
+    """The focused window after every niri event. ConnectionError when niri goes away."""
+    path = socket_path()
+    if not path:
+        raise ConnectionError("no niri socket found")
+    reader, writer = await asyncio.open_unix_connection(path, limit=16 * 2**20)
+    try:
+        writer.write(b'"EventStream"\n')
+        await writer.drain()
+        reply = json.loads(await reader.readline())
+        if "Ok" not in reply:
+            raise ConnectionError(f"niri refused event stream: {reply}")
+        state = NiriState()
+        while line := await reader.readline():
+            state.apply(json.loads(line))
+            yield state.focus
+        raise ConnectionError("niri closed the event stream")
+    finally:
+        writer.close()
