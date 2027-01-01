@@ -1,11 +1,15 @@
-"""KDE over D-Bus.
+"""KDE and GNOME over D-Bus.
 
-On Wayland KWin does not tell an app about other windows, so a small KWin script is loaded on the spot.
+On Wayland neither desktop tells an app about other windows, so a small script runs inside the
+desktop: a KWin script loaded on the spot, or a GNOME Shell extension (see `install_gnome_extension`).
 """
 
 from __future__ import annotations
 
+import ast
 import asyncio
+import shutil
+import subprocess
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -13,6 +17,7 @@ from .focus import Focus
 
 EXTENSIONS = Path(__file__).parent.parent / "extensions"
 KWIN_SCRIPT = EXTENSIONS / "kwin" / "main.js"
+GNOME_UUID = "still@timetrack.dev"
 IFACE = "dev.timetrack.Focus"
 PATH = "/dev/timetrack/Focus"
 BUS = "org.freedesktop.DBus"
@@ -87,3 +92,57 @@ async def kde_events() -> AsyncIterator[Focus | None]:
         except Exception:                                # noqa: BLE001 (KWin is gone: nothing to unload)
             pass
         bus.disconnect()
+
+
+async def gnome_events() -> AsyncIterator[Focus | None]:
+    bus = await _connect()
+    queue: asyncio.Queue = asyncio.Queue()
+
+    def on_message(msg) -> None:
+        if msg.interface == IFACE and msg.member == "Changed":
+            queue.put_nowait(_focus(*msg.body))
+
+    try:
+        bus.add_message_handler(on_message)
+        await _match(bus, f"type='signal',sender='org.gnome.Shell',interface='{IFACE}'")
+        try:
+            queue.put_nowait(_focus(*await _call(bus, "org.gnome.Shell", PATH, IFACE, "Get")))
+        except ConnectionError as e:
+            raise ConnectionError("still's GNOME extension is not running: run `timetrack install-service`, "
+                                  "then log out and back in") from e
+        async for focus in _stream(bus, queue, "org.gnome.Shell"):
+            yield focus
+    finally:
+        bus.disconnect()
+
+
+class GnomeIdle:
+    """Seconds since the last input, from Mutter."""
+
+    def __init__(self) -> None:
+        self.bus = None
+
+    async def __call__(self) -> float:
+        if self.bus is None or not self.bus.connected:
+            self.bus = await _connect()
+        ms, = await _call(self.bus, "org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core",
+                          "org.gnome.Mutter.IdleMonitor", "GetIdletime")
+        return ms / 1000
+
+
+def install_gnome_extension(home: Path | None = None, run=subprocess.run) -> Path:
+    """Copy the extension and switch it on. GNOME only finds it at the next login."""
+    dest = (home or Path.home()) / ".local/share/gnome-shell/extensions" / GNOME_UUID
+    shutil.copytree(EXTENSIONS / "gnome", dest, dirs_exist_ok=True)
+    key = ["org.gnome.shell", "enabled-extensions"]
+    out = run(["gsettings", "get", *key], capture_output=True, text=True, check=True).stdout.strip()
+    enabled = ast.literal_eval(out.removeprefix("@as "))
+    if GNOME_UUID not in enabled:
+        run(["gsettings", "set", *key, repr([*enabled, GNOME_UUID])], check=True)
+    return dest
+
+
+def remove_gnome_extension(home: Path | None = None) -> None:
+    dest = (home or Path.home()) / ".local/share/gnome-shell/extensions" / GNOME_UUID
+    if dest.exists():
+        shutil.rmtree(dest)

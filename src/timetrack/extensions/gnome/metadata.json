@@ -1,0 +1,7 @@
+{
+  "uuid": "still@timetrack.dev",
+  "name": "still",
+  "description": "Tells the still screen-time tracker on this computer which window is focused.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "url": "https://github.com/kart747/still"
+}
