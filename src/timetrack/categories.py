@@ -99,7 +99,7 @@ def add_rule(category: str, field: str, regex: str, score: int = 0) -> Path:
     re.compile(regex)
     cfgmod.init_user_config()
     path = cfgmod.CONFIG_DIR / "categories.yaml"
-    lines = path.read_text().splitlines()
+    lines = path.read_text(encoding="utf-8").splitlines()
     escaped = regex.replace("\\", "\\\\").replace('"', '\\"')
     rule = f'      - {{{field}: "{escaped}"}}'
     name_re = re.compile(rf"^\s*-\s*name:\s*['\"]?{re.escape(category)}['\"]?\s*$")
@@ -114,7 +114,7 @@ def add_rule(category: str, field: str, regex: str, score: int = 0) -> Path:
             break
     else:
         lines += ["", f"  - name: {category}", f"    score: {int(score)}", "    rules:", rule]
-    path.write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     cfgmod.reload()
     Categorizer()                      # fail loudly if the file no longer parses
     return path

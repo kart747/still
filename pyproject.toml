@@ -1,7 +1,7 @@
 [project]
 name = "timetrack"
 version = "0.1.0"
-description = "Local-only screen-time tracker and insights for niri + Android"
+description = "Local-only screen-time tracker and insights for Linux, Windows and Android"
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
@@ -10,7 +10,7 @@ requires-python = ">=3.13"
 classifiers = ["Private :: Do Not Upload"]
 dependencies = [
     "cryptography==51.0.1",
-    "dbus-fast==5.2.0",
+    "dbus-fast==5.2.0; sys_platform == 'linux'",
     "httpx==0.29.0",
     "matplotlib==3.11.2",
     "pandas==3.1.0",
@@ -20,6 +20,7 @@ dependencies = [
     "segno==1.6.6",
     "streamlit==1.66.1",
     "typer==0.27.3",
+    "tzlocal==5.3.1",
     "websockets==17.4",
 ]
 

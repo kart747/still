@@ -152,7 +152,7 @@ def download_dir(cfg: dict) -> Path:
         return Path(own).expanduser()
     base = Path.home() / "Downloads"
     try:
-        text = (cfgmod.CONFIG_DIR.parent / "user-dirs.dirs").read_text()
+        text = (cfgmod.CONFIG_DIR.parent / "user-dirs.dirs").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         text = ""
     m = re.search(r'^XDG_DOWNLOAD_DIR="(.+)"', text, re.MULTILINE)
@@ -223,7 +223,7 @@ def _manifest(rc: pairing.RelayConfig, transfer: str, blob: bytes | None) -> dic
 
 def _download(client, rc: pairing.RelayConfig, transfer: str, m: dict, tmp: Path) -> None:
     """Fetch the parts into tmp, going on from what an interrupted download left there."""
-    fd = os.open(tmp, os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(tmp, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
     with os.fdopen(fd, "r+b") as f:
         have = min(os.fstat(fd).st_size // PIECE, m["parts"])
         f.truncate(have * PIECE)

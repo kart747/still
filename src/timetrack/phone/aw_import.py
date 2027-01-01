@@ -37,7 +37,7 @@ def _is_android(bucket: dict) -> bool:
 
 def load(path: Path | str, min_seconds: float = 1.0) -> tuple[list[Session], list[tuple], dict[str, str]]:
     """Returns (sessions, phone_events, package->friendly name seen in the export)."""
-    doc = json.loads(Path(path).read_text())
+    doc = json.loads(Path(path).read_text(encoding="utf-8"))
     sessions: list[Session] = []
     events: list[tuple] = []
     names: dict[str, str] = {}

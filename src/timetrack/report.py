@@ -162,5 +162,5 @@ def build(conn: sqlite3.Connection, last: date, days: int = 7, out_dir: Path | N
         from .insights.llm import summarize
         text = summarize(a)
     path = out / "report.md"
-    path.write_text(render(a, images, text))
+    path.write_text(render(a, images, text), encoding="utf-8")
     return path
