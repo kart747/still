@@ -25,7 +25,7 @@ pytestmark = pytest.mark.skipif(not (UPLOAD.exists() and BOX.exists()), reason="
 
 
 def test_kotlin_upload_opens_and_ingests(tmp_path):
-    up = json.loads(UPLOAD.read_text())
+    up = json.loads(UPLOAD.read_text(encoding="utf-8"))
     text = open_gz(unb64u(up["key_b64u"]), aad(up["mailbox_id"], "up", up["seq"]), unb64u(up["blob_b64u"])).decode()
     header, *lines = text.rstrip("\n").split("\n")
     assert lines == up["lines"]
@@ -44,7 +44,7 @@ def test_kotlin_upload_opens_and_ingests(tmp_path):
 def test_kotlin_file_is_received_by_the_laptop(tmp_path, monkeypatch):
     """BoxTest.writesInteropBoxForPython leaves the sealed parts of a real transfer."""
     monkeypatch.setattr(cfgmod, "DATA_DIR", tmp_path / "data")
-    b = json.loads(BOX.read_text())
+    b = json.loads(BOX.read_text(encoding="utf-8"))
     relay = FakeRelay(b["mailbox_id"])
     for p in b["parts"]:
         relay.put_box("laptop", p["id"], p["part"], unb64u(p["blob_b64u"]))

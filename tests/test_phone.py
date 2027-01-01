@@ -12,11 +12,11 @@ IGNORE = cfgmod.config()["phone"]["ignore"]
 
 
 def sessions(**kw):
-    return dumpsys.build_sessions(dumpsys.parse_events(DUMP.read_text()), ignore=IGNORE, **kw)
+    return dumpsys.build_sessions(dumpsys.parse_events(DUMP.read_text(encoding="utf-8")), ignore=IGNORE, **kw)
 
 
 def test_parse_events_dedupes_history_and_recent_views():
-    events = dumpsys.parse_events(DUMP.read_text())
+    events = dumpsys.parse_events(DUMP.read_text(encoding="utf-8"))
     resumes = [e for e in events if e.type == "ACTIVITY_RESUMED" and e.instance == "58312"]
     assert len(resumes) == 1
     assert events == sorted(events, key=lambda e: e.ts)
@@ -73,7 +73,7 @@ def test_startup_drops_session_with_unknown_end():
 
 
 def test_phone_events_unlocks_and_notifications():
-    ev = dumpsys.phone_events(dumpsys.parse_events(DUMP.read_text()))
+    ev = dumpsys.phone_events(dumpsys.parse_events(DUMP.read_text(encoding="utf-8")))
     kinds = [k for _, k, _, _ in ev]
     assert kinds.count("unlock") == 2
     assert ("notification" in kinds) and any(p == "com.whatsapp" for _, k, p, _ in ev if k == "notification")

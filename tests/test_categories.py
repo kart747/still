@@ -118,7 +118,7 @@ def test_add_rule_keeps_comments_and_takes_effect(tmp_path, monkeypatch):
     monkeypatch.setattr(cfgmod, "CONFIG_DIR", tmp_path)
     cfgmod.reload()
     path = categories.add_rule("Learning", "title", "^Some course page$")
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     assert "# Category rules." in text and '{title: "^Some course page$"}' in text
     assert Categorizer().match({"title": "Some course page"}) == ("Learning", 1)
     categories.add_rule("Finance", "package", r"com\.example\.bank", score=0)

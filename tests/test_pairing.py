@@ -122,7 +122,7 @@ def test_load_without_file_is_none():
 def test_save_load_roundtrip():
     pairing.save(config())
     assert pairing.load() == config()
-    assert yaml.safe_load(pairing.RELAY_FILE.read_text())["key"] == b64u(config().key)
+    assert yaml.safe_load(pairing.RELAY_FILE.read_text(encoding="utf-8"))["key"] == b64u(config().key)
 
 
 @posix
@@ -179,7 +179,7 @@ def test_load_rejects_bad_file_without_quoting_it(text):
 ])
 def test_load_validates_fields(field, value):
     pairing.save(config())
-    data = yaml.safe_load(pairing.RELAY_FILE.read_text()) | {field: value}
+    data = yaml.safe_load(pairing.RELAY_FILE.read_text(encoding="utf-8")) | {field: value}
     pairing.RELAY_FILE.write_text(yaml.safe_dump(data))
     with pytest.raises(ValueError, match=field) as e:
         pairing.load()

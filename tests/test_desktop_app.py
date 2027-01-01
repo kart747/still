@@ -32,7 +32,7 @@ def test_install_writes_the_launcher_and_copies_the_icon(tmp_path):
     icon = icons / "hicolor/256x256/apps/timetrack.png"
     assert icon.read_bytes() == desktop.ICON.read_bytes()
     assert icon.read_bytes().startswith(b"\x89PNG")
-    text = entry.read_text()
+    text = entry.read_text(encoding="utf-8")
     assert f"Icon={icon}" in text and "Name=still" in text
 
 
@@ -40,7 +40,7 @@ def test_install_writes_the_launcher_and_copies_the_icon(tmp_path):
 def test_install_twice_overwrites(tmp_path):
     desktop.install(tmp_path / "a", tmp_path / "i", python="/one/python")
     entry = desktop.install(tmp_path / "a", tmp_path / "i", python="/two/python")
-    assert "/two/python" in entry.read_text() and "/one/python" not in entry.read_text()
+    assert "/two/python" in entry.read_text(encoding="utf-8") and "/one/python" not in entry.read_text(encoding="utf-8")
 
 
 def test_chrome_command_is_an_app_window_with_its_own_class_and_profile(tmp_path):
