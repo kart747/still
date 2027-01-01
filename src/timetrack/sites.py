@@ -8,8 +8,8 @@ from typing import Any
 from . import config as cfgmod
 
 _BROWSER_SUFFIX = re.compile(
-    r"\s+[—–-]\s+(?:Mozilla Firefox|Firefox|Google Chrome|Chromium|Brave|Zen Browser)"
-    r"(?:\s+Private Browsing)?$"
+    r"\s+[—–-]\s+(?:Mozilla Firefox|Firefox|Google Chrome|Chromium|Brave|Zen Browser|Vivaldi|Opera"
+    r"|Microsoft\u200b? Edge)(?:\s+Private Browsing)?$"
 )
 # Written by the bundled Firefox helper extension: "[youtube.com/shorts] Title — Mozilla Firefox"
 _EXT_PREFIX = re.compile(r"^\[(?P<host>[A-Za-z0-9.-]+\.[A-Za-z0-9]+|localhost)(?::\d+)?(?P<path>/[^\]]*)?\]\s*")

@@ -30,8 +30,8 @@ categories:
   - name: Work/Code
     score: 2
     rules:
-      - {app: "VSCode|^code$|codium|cursor|zed|jetbrains|pycharm|idea|nvim|neovide|emacs|gedit|sublime"}
-      - {app: "kitty|alacritty|foot|ghostty|wezterm|gnome-terminal|org\\.gnome\\.Console|konsole|terminator"}
+      - {app: "VSCode|^code$|codium|cursor|zed|jetbrains|pycharm|idea|nvim|neovide|emacs|gedit|sublime|^devenv$|org\\.kde\\.kate|notepad\\+\\+"}
+      - {app: "kitty|alacritty|foot|ghostty|wezterm|gnome-terminal|org\\.gnome\\.Console|konsole|terminator|xterm|xfce4-terminal|windowsterminal|powershell|^pwsh$|^cmd$"}
       - {app: "^electron$", title: "^Claude$"}
       - {title: "opencode|OpenCode"}
       - {site: "github\\.com|gitlab\\.com|stackoverflow\\.com|stackexchange\\.com|leetcode\\.com|claude\\.ai|chatgpt\\.com|docs\\.|readthedocs|developer\\.|pypi\\.org|huggingface\\.co|arxiv\\.org|localhost|127\\.0\\.0\\.1|docs\\.google\\.com|overleaf"}
@@ -43,7 +43,7 @@ categories:
     score: 0
     rules:
       - {site: "whatsapp|mail\\.google\\.com|gmail|outlook|slack\\.com|discord\\.com|telegram|linkedin\\.com/messaging|meet\\.google\\.com|zoom\\.us"}
-      - {app: "slack|discord|vesktop|telegram|thunderbird|zoom|whatsapp|signal"}
+      - {app: "slack|discord|vesktop|telegram|thunderbird|zoom|whatsapp|signal|^ms-teams$|^teams$|^outlook$|^olk$"}
       - {package: "com\\.whatsapp|com\\.google\\.android\\.gm|com\\.Slack|com\\.discord|org\\.telegram|com\\.samsung\\.android\\.messaging|com\\.samsung\\.android\\.dialer|com\\.google\\.android\\.apps\\.messaging|com\\.microsoft\\.teams|org\\.thoughtcrime\\.securesms|com\\.samsung\\.android\\.incallui|com\\.linkedin\\.android"}
 
   # Music is a chill, not a trap: neutral. Above Entertainment so its rules win.
@@ -59,7 +59,7 @@ categories:
     rules:
       - {site: "netflix\\.com|primevideo\\.com|hotstar\\.com|jiocinema|twitch\\.tv|music\\.youtube"}
       - {package: "com\\.netflix|in\\.startv\\.hotstar|com\\.amazon\\.avod|tv\\.twitch|com\\.jio\\.media|com\\.mxtech|com\\.lagradost\\.cloudstream3"}
-      - {app: "mpv|vlc|steam|celluloid|totem"}
+      - {app: "mpv|vlc|steam|celluloid|totem|wmplayer|video\\.ui"}
 
   # Phone browsers: Android's usage data doesn't say which site, so they're neutral.
   - name: Browsing
@@ -71,5 +71,5 @@ categories:
     score: 0
     rules:
       - {package: "googlequicksearchbox|\\.files$|\\.myfiles$|documentsui|com\\.android\\.vending|samsungapps|npci\\.upiapp|app\\.revanced\\.(manager|android\\.gms)|wssyncmldm|soundalive|zerodha"}
-      - {app: "nautilus|thunar|dolphin|settings|pavucontrol|blueman|nm-connection|org\\.gnome\\.|dms|quickshell"}
+      - {app: "nautilus|thunar|dolphin|settings|pavucontrol|blueman|nm-connection|org\\.gnome\\.|dms|quickshell|^explorer$|plasmashell"}
       - {package: "com\\.android\\.settings|com\\.sec\\.android\\.app\\.camera|com\\.sec\\.android\\.gallery3d|com\\.google\\.android\\.apps\\.maps|com\\.phonepe|net\\.one97\\.paytm|com\\.google\\.android\\.apps\\.nbu\\.paisa|com\\.samsung\\.android\\.app\\.notes|com\\.sec\\.android\\.app\\.clockpackage|com\\.samsung\\.android\\.calendar"}
