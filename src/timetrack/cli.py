@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 import time
 from datetime import date, datetime, timedelta
 from enum import Enum
@@ -14,8 +15,8 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
+from . import actions, db, platforms
 from . import config as cfgmod
-from . import db
 from .insights import data, metrics
 from .insights.metrics import fmt_dur
 
@@ -87,10 +88,21 @@ class By(str, Enum):
 _BY_COL = {"app": "label", "site": "site", "category": "category"}
 
 
+def _log_to_file(name: str) -> None:
+    """Started at login on Windows there is no console: stderr is None, so the log goes to a file."""
+    import sys
+    if sys.stderr is None:
+        cfgmod.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        file = cfgmod.DATA_DIR / f"{name}.log"
+        keep = file.exists() and file.stat().st_size < 2_000_000
+        sys.stdout = sys.stderr = open(file, "a" if keep else "w", encoding="utf-8", buffering=1)  # noqa: SIM115
+
+
 # ---------------------------------------------------------------- collector
 @app.command()
 def daemon(verbose: Annotated[bool, typer.Option("-v")] = False):
-    """Run the laptop collector in the foreground (systemd runs this)."""
+    """Run the laptop collector in the foreground (the service runs this)."""
+    _log_to_file("collector")
     logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     from .collector.daemon import main as run
@@ -101,14 +113,36 @@ def daemon(verbose: Annotated[bool, typer.Option("-v")] = False):
 def install_service(phone: Annotated[bool, typer.Option("--phone", help="Also sync the phone through the relay (run `timetrack pair` first)")] = False,
                     report: Annotated[bool, typer.Option("--report/--no-report",
                                                          help="Weekly report every Sunday 21:00")] = True):
-    """Install and start the systemd --user collector service (+ optional timers)."""
+    """Start the collector now and at every login (+ optional weekly report and phone sync)."""
     from . import service
+    if not service.has_systemd():
+        console.print(f"collector: [bold]{service.install(phone, report)}[/], and it starts when you log in")
+        _after_install()
+        return
     console.print(f"timetrack.service: [bold]{service.install(phone, report)}[/]")
+    _after_install()
     if report:
         console.print("timetrack-report.timer enabled (Sunday 21:00)")
     if phone:
         console.print("timetrack-relay.service enabled (phone sync through the relay; "
                       "the old ADB/Bluetooth units are removed)")
+
+
+def _after_install() -> None:
+    """What this desktop still needs from the user."""
+    import shutil
+    kind = platforms.detect(cfgmod.config()["collector"].get("desktop", "auto"))
+    console.print(f"desktop: {kind or 'none found yet'}")
+    if kind == "gnome":
+        from .collector import dbus
+        try:
+            dbus.install_gnome_extension()
+        except (OSError, ValueError, SyntaxError, subprocess.SubprocessError) as e:
+            console.print(f"[red]could not install the GNOME extension:[/] {e}")
+        else:
+            console.print("[bold]GNOME extension installed: log out and back in once[/] so that it starts")
+    elif kind in platforms.SWAYIDLE_KINDS and not shutil.which("swayidle"):
+        console.print("[yellow]install the swayidle package:[/] without it, time away from the computer is counted")
 
 
 @app.command("install-launcher")
@@ -127,14 +161,33 @@ def install_launcher():
 
 
 @app.command("app")
-def app_cmd(port: Annotated[int, typer.Option("--port", help="Dashboard port")] = 8501):
-    """Open the dashboard in its own app window (chrome --app); starts the dashboard if it is not running."""
+def app_cmd(port: Annotated[int | None, typer.Option("--port", help="Port of the app's local server")] = None):
+    """Open still in its own window (chrome --app); starts its local server if it is not running."""
     from . import desktop
     try:
         console.print(f"opened [bold]{desktop.open_app(port, _state['demo'])}[/] as an app window")
     except RuntimeError as e:
         console.print(f"[red]{e}[/]")
         raise typer.Exit(1)
+
+
+@app.command("window")
+def window_cmd(port: Annotated[int | None, typer.Option("--port")] = None):
+    """Run the app window's local server (localhost only). `timetrack app` starts it for you."""
+    from . import desktop
+    from .window.server import make_server
+    try:
+        server = make_server(port or desktop.app_port(_state["demo"]), _state["demo"])
+    except OSError as e:
+        console.print(f"[red]could not start:[/] {e}")
+        raise typer.Exit(1)
+    console.print(f"still: [bold]http://127.0.0.1:{server.server_address[1]}[/]  (Ctrl+C to stop)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
 
 
 @app.command("install-app")
@@ -148,10 +201,13 @@ def install_app(apps_dir: Annotated[Path | None, typer.Option(help="Where the .d
 
 @app.command("uninstall-service")
 def uninstall_service():
-    """Stop and remove the systemd --user collector service."""
+    """Stop the collector and phone sync, and don't start them at login any more."""
     from . import service
     service.uninstall()
-    console.print("timetrack.service removed")
+    if not platforms.WINDOWS:
+        from .collector import dbus
+        dbus.remove_gnome_extension()
+    console.print("timetrack.service removed" if service.has_systemd() else "removed")
 
 
 @app.command()
@@ -352,7 +408,7 @@ def phone_import(path: str):
 
     from .phone.sync import import_aw, import_dump
     p = Path(path).expanduser()
-    is_json = p.suffix == ".json" or p.read_text(errors="replace").lstrip().startswith("{")
+    is_json = p.suffix == ".json" or p.read_text(encoding="utf-8", errors="replace").lstrip().startswith("{")
     res = (import_aw if is_json else import_dump)(_conn(), p)
     _print_import(res, f"imported {p.name}")
 
@@ -399,8 +455,13 @@ def relay_cmd(ctx: typer.Context, verbose: Annotated[bool, typer.Option("-v")] =
         return
     import asyncio
 
+    from .locks import Running
     from .relay import service
+    from .service import has_systemd
+    _log_to_file("relay")
     service.configure_logging(verbose)
+    if not has_systemd() and not Running(cfgmod.DATA_DIR, "relay").claim():
+        raise SystemExit("the relay service is already running")
     try:
         asyncio.run(service.run(cfgmod.db_path(_state["demo"])))
     except KeyboardInterrupt:
@@ -536,16 +597,14 @@ def later_done(item_id: Annotated[int, typer.Argument(metavar="ID")]):
 @later_app.command("open")
 def later_open(item_id: Annotated[int, typer.Argument(metavar="ID")]):
     """Open an item's link in the browser (plain http/https only); other text is printed."""
-    import subprocess
-
-    from .relay.remote import _LINK
+    from .relay import remote
     row = db.later_get(_conn(), item_id)
     if row is None:
         console.print(f"no item {item_id}")
         raise typer.Exit(1)
     text = row["text"].strip()
-    if _LINK.fullmatch(text):
-        subprocess.run(["xdg-open", text], check=False)
+    if remote._LINK.fullmatch(text):
+        remote.default_runner(actions.opening(text))
         console.print(f"opened {escape(text)}")
     else:
         print(row["text"])
@@ -690,16 +749,14 @@ def report(days: Annotated[int, typer.Option("--days", "-d")] = 7,
            llm: Annotated[bool, typer.Option("--llm", help="Add a local Ollama summary")] = False,
            notify: Annotated[bool, typer.Option("--notify", help="Desktop notification when done")] = False):
     """Weekly markdown report with PNG charts, insights and suggestions."""
-    import subprocess
-    from pathlib import Path
-
+    from .relay import remote
     from .report import build
     last = date.fromisoformat(end) if end else data.today()
     path = build(_conn(), last, days, Path(out).expanduser() if out else None,
                  llm or bool(cfgmod.config().get("ollama", {}).get("enabled")))
     console.print(f"report: [bold]{path}[/]")
     if notify:
-        subprocess.run(["notify-send", "-a", "timetrack", "Weekly report ready", str(path)], check=False)
+        remote.default_runner(actions.notification("Weekly report ready", str(path)))
 
 
 # ---------------------------------------------------------------- dashboard
@@ -725,15 +782,14 @@ def dashboard(port: Annotated[int, typer.Option("--port")] = 8501,
               open_: Annotated[bool, typer.Option("--open", help="Open it in the browser")] = False):
     """Open the Streamlit dashboard (localhost only, Streamlit telemetry off)."""
     import socket
-    import subprocess
-    import sys
-    from pathlib import Path
+
+    from .relay import remote
     url = f"http://127.0.0.1:{port}"
     with socket.socket() as sock:
         running = sock.connect_ex(("127.0.0.1", port)) == 0
     if running:                                   # already up (e.g. launched from the app menu before)
         if open_:
-            subprocess.run(["xdg-open", url], check=False)
+            remote.default_runner(actions.opening(url))
         console.print(f"dashboard already running: [bold]{url}[/]")
         return
     script = Path(__file__).parent / "dashboard" / "app.py"
@@ -744,7 +800,7 @@ def dashboard(port: Annotated[int, typer.Option("--port")] = 8501,
         for _ in range(100):                      # wait up to ~30 s for the server
             with socket.socket() as sock:
                 if sock.connect_ex(("127.0.0.1", port)) == 0:
-                    subprocess.run(["xdg-open", url], check=False)
+                    remote.default_runner(actions.opening(url))
                     break
             time.sleep(0.3)
     proc.wait()
@@ -779,4 +835,9 @@ def config_path():
 
 
 def main() -> None:
+    import sys
+    if platforms.WINDOWS:
+        for stream in (sys.stdout, sys.stderr):          # the old code pages have no ▲ or ·
+            if stream is not None:
+                stream.reconfigure(encoding="utf-8", errors="replace")
     app()

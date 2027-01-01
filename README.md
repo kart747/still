@@ -3,19 +3,26 @@
 *The command, package and data folders are called `timetrack`.*
 
 Local-only screen-time tracker and "where am I wasting time?" insights for
-**niri (Wayland) on Linux + Android** (built and tested on Ubuntu with a Galaxy S24 Ultra). No cloud, no
+**Linux, Windows + Android** (built and used daily on Ubuntu with niri and a Galaxy S24 Ultra). No cloud, no
 telemetry: data lives in `~/.local/share/timetrack/timetrack.db`. The only
 network traffic is phone sync through the end-to-end encrypted relay (a Cloudflare
 Worker you deploy yourself, which only ever holds ciphertext), the legacy ADB link
 if you use it, and (optionally) Ollama on localhost. The laptop opens no listening port.
 
+![The app: today as one number and one line (demo data)](docs/images/app-today.png)
+
+![The app: the week as seven bars (demo data)](docs/images/app-week.png)
+
+The full dashboard (`timetrack dashboard`), with every chart:
+
 ![Dashboard overview: screen time, top time sinks and categories (demo data)](docs/images/dashboard-overview.png)
 
 ![Insights tab: wins, warnings and suggestions (demo data)](docs/images/dashboard-insights.png)
 
-**Want it on Windows or another Linux desktop?** It is not available yet: today the laptop side runs only on
-Linux with niri. Many people asked, and help is welcome: [the guide](docs/adding-a-platform.md) lists what to
-change and where to start. More ideas to build are in [CONTRIBUTING.md](CONTRIBUTING.md#things-you-can-build).
+**Desktops:** niri, Sway, Hyprland, labwc, river, Wayfire, KDE Plasma, GNOME, anything on X11 (i3, XFCE,
+Cinnamon, MATE, ...) and Windows. Everything but niri is new: [what was tested, and what was
+not](docs/adding-a-platform.md). More ideas to build are in
+[CONTRIBUTING.md](CONTRIBUTING.md#things-you-can-build).
 
 Licence: [AGPL-3.0](LICENSE); bundled fonts and animations are listed in
 [`THIRD_PARTY.md`](THIRD_PARTY.md). Research and feature decisions: [`RESEARCH.md`](RESEARCH.md).
@@ -26,13 +33,23 @@ Licence: [AGPL-3.0](LICENSE); bundled fonts and animations are listed in
 git clone https://github.com/kart747/still.git && cd still
 uv sync                                  # creates .venv with pinned deps
 uv run timetrack config init             # copies config.yaml + categories.yaml to ~/.config/timetrack
-uv run timetrack install-service         # laptop collector, starts with the niri session
+uv run timetrack install-service         # laptop collector, starts when you log in
 uv run timetrack install-service --phone # same + phone sync through the relay (pair first, see below)
 uv run timetrack status                  # is it recording? what's the current session?
 ```
 
-Requirements: `swayidle` (AFK), `playerctl` (video counts as active).
-`sudo apt install swayidle playerctl` (add `adb` only for the legacy phone link).
+What your desktop needs (`playerctl` makes a playing video count as active):
+
+| Desktop | Install | Also |
+| --- | --- | --- |
+| niri, Sway, Hyprland, labwc, river, Wayfire, KDE | `swayidle playerctl wl-clipboard` | |
+| GNOME | `playerctl wl-clipboard` | log out and in once after `install-service`: it adds a small Shell extension |
+| X11 | `playerctl xclip`, and libXss (usually there) | |
+| Windows | [uv](https://docs.astral.sh/uv/) | the same commands in PowerShell |
+
+The desktop is found by itself; `collector.desktop` in `config.yaml` overrides it. On GNOME any program in
+your session can ask the extension for the focused window's title. Add `adb` only for the legacy phone link.
+On Windows the files are in `%APPDATA%\timetrack` (config) and `%LOCALAPPDATA%\timetrack` (data, logs).
 
 Uninstall: `uv run timetrack uninstall-service` (data is kept).
 
@@ -44,7 +61,7 @@ Uninstall: `uv run timetrack uninstall-service` (data is kept).
 | `timetrack top --by app\|site\|category -d 30` | ranked time sinks with % change |
 | `timetrack insights [-d 7] [--llm]` | insight cards, suggestions, deep work, goals, heatmap |
 | `timetrack dashboard` | Streamlit dashboard on http://127.0.0.1:8501 (localhost only, Streamlit telemetry off) |
-| `timetrack app` | Open the dashboard as its own app window (chrome `--app`); starts the dashboard if it is down |
+| `timetrack app` | Open still in its own window (chrome `--app`): today, your apps, the week (with goals, slip hours and unsorted apps under "details"), focus sessions, later and chat. It never opens the Streamlit dashboard. Local server on http://127.0.0.1:8502, localhost only |
 | `timetrack install-app` | Add **still** to the app launcher with its icon (writes `~/.local/share/applications/timetrack.desktop`, replacing `install-launcher`'s) |
 | `timetrack report [--llm]` | weekly markdown + PNGs in `~/.local/share/timetrack/reports/YYYY-Www/` |
 | `timetrack uncategorized` / `recategorize` | find unclassified time; re-apply rules to history |
@@ -56,11 +73,11 @@ Uninstall: `uv run timetrack uninstall-service` (data is kept).
 | `timetrack export out.csv\|out.json -d 30` | raw sessions |
 | `timetrack focus [50]` / `--stop` / `--status` | focus session: notification when a distracting app gets focus, summary at the end |
 | `timetrack bar [--format text]` | one-line status (waybar-style JSON) for your panel |
-| `timetrack demo` then `timetrack --demo dashboard` | 30 days of fake data in a separate DB, to see every graph |
+| `timetrack demo` then `timetrack --demo app` or `timetrack --demo dashboard` | 30 days of fake data in a separate DB, to see every screen |
 
 ## How the laptop collector works
 
-- Reads `niri msg --json event-stream` over `$NIRI_SOCKET` (auto-reconnects,
+- On niri: reads `niri msg --json event-stream` over `$NIRI_SOCKET` (auto-reconnects,
   finds the new socket after a niri restart). A session = focused window
   `app_id` + title; a title change (switching tab/file) starts a new session.
   Sub-second flicker ("Mozilla Firefox" while a page loads) is merged away.
@@ -161,7 +178,7 @@ shows. Wire format: [`protocol/README.md`](protocol/README.md).
 
 - **Phone:** the **CHAT** tab. Type and send, or tap **+** for photos and files. From any other app,
   Share → **Send to laptop**.
-- **Laptop:** the dashboard's **Chat** tab, or `timetrack send photo.jpg` / `timetrack send some text`.
+- **Laptop:** the **Chat** tab in the app or the dashboard, or `timetrack send photo.jpg` / `timetrack send some text`.
 - **Where it lands:** files in `Downloads/still` on both (`relay.download_dir` in `config.yaml` changes the
   laptop's). Text to the laptop is copied there, and a link opens; text to the phone is a notification
   with *Copy*, and is in the chat.
@@ -218,7 +235,7 @@ default `qwen3:4b-instruct-2507-q4_K_M`). Non-local Ollama URLs are refused.
 | symptom | check |
 |---|---|
 | nothing recorded | `systemctl --user status timetrack`; `journalctl --user -u timetrack -f` |
-| "no niri socket found" | service started outside the niri session; `systemctl --user show-environment \| grep NIRI` |
+| "no supported desktop found" | nothing is running that still can read (COSMIC, or a console); set `collector.desktop` in `config.yaml` if it is wrong |
 | AFK never triggers | `swayidle` installed? Something holding an idle inhibitor (`systemd-inhibit --list`, DMS *inhibit* toggle)? |
 | video time counted as AFK | `playerctl -a status` must show the player; set `collector.media_counts_as_active` |
 | lock not detected | `dms ipc call lock isLocked` should print `true` while locked |
@@ -241,4 +258,4 @@ TIMETRACK_DB=/tmp/x.db uv run timetrack …   # any command against another DB
 
 Layout: `collector/` (niri, tracker state machine, daemon) · `phone/` (dumpsys,
 aw-android, adb, sync) · `categories.py` · `sites.py` · `db.py` · `insights/`
-(data, metrics, engine, llm) · `cli.py` · `dashboard/app.py` · `report.py` · `demo.py`.
+(data, metrics, engine, llm) · `cli.py` · `dashboard/app.py` · `window/` (the app window: view, server, page) · `report.py` · `demo.py`.

@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import db
+from .. import actions, db, platforms
 from . import pairing
 from .crypto import CryptoError, aad, open_gz
 
@@ -29,33 +29,22 @@ CLIP_KEEP_MS = 120_000
 TEXT_MAX = 10_000
 POWER_DIR = Path("/sys/class/power_supply")
 DRM_DIR = Path("/sys/class/drm")
-SINK = "@DEFAULT_AUDIO_SINK@"
 _LINK = re.compile(r"https?://[^\s]+", re.IGNORECASE)
 
 # (ok, stdout)
 Runner = Callable[..., tuple[bool, str]]
 
-FIXED: dict[str, list[str]] = {
-    "screen_off": ["niri", "msg", "action", "power-off-monitors"],
-    "screen_on": ["niri", "msg", "action", "power-on-monitors"],
-    "lock": ["noctalia", "msg", "session", "lock"],
-    "sleep": ["systemctl", "suspend"],
-}
-MEDIA = {"play_pause": "play-pause", "next": "next", "previous": "previous"}
-VOLUME = {"up": ["wpctl", "set-volume", SINK, "5%+"], "down": ["wpctl", "set-volume", SINK, "5%-"],
-          "mute": ["wpctl", "set-mute", SINK, "toggle"]}
+FIXED = ("screen_off", "screen_on", "lock", "sleep")
+MEDIA = ("play_pause", "next", "previous")
+VOLUME = ("up", "down", "mute")
 
 
 def default_runner(argv: list[str], stdin: str | None = None) -> tuple[bool, str]:
-    # wl-copy stays behind to serve the clipboard and keeps its output open, so waiting for that
-    # output to end would wait until something else is copied
-    out = subprocess.DEVNULL if argv[0] == "wl-copy" else subprocess.PIPE
     try:
-        r = subprocess.run(argv, input=stdin, text=True, stdout=out, stderr=out, timeout=10, check=False)
+        return actions.run(argv, stdin)
     except (OSError, subprocess.SubprocessError) as e:
         log.warning("%s failed: %s", argv[0], type(e).__name__)
         return False, ""
-    return r.returncode == 0, r.stdout or ""
 
 
 def _steps(c: dict) -> list[tuple[list[str], str | None]]:
@@ -64,22 +53,22 @@ def _steps(c: dict) -> list[tuple[list[str], str | None]]:
     if not isinstance(args, dict):
         raise ValueError("args must be an object")  # noqa: TRY004 (one error type for every bad command)
     if name in FIXED:
-        return [(FIXED[name], None)]
+        return [(actions.command(name), None)]
     if name == "media" and args.get("action") in MEDIA:
-        return [(["playerctl", MEDIA[args["action"]]], None)]
+        return [(actions.command(args["action"]), None)]
     if name == "volume" and args.get("action") in VOLUME:
-        return [(VOLUME[args["action"]], None)]
+        return [(actions.command(args["action"]), None)]
     if name == "clip_get":
-        return [(["wl-paste", "--no-newline"], None)]
+        return [(actions.command("paste"), None)]
     if name == "send":
         text = args.get("text")
         if not isinstance(text, str) or not text.strip() or len(text) > TEXT_MAX:
             raise ValueError("send needs text of 1-10000 chars")
         preview = text.strip()[:120]
-        steps = [(["wl-copy"], text), (["notify-send", "-a", "timetrack", "From phone (copied)", preview], None)]
+        steps = [(actions.command("copy"), text), (_notify("From phone (copied)", preview), None)]
         link = text.strip()
         if _LINK.fullmatch(link):
-            steps.append((["xdg-open", link], None))
+            steps.append((actions.opening(link), None))
         return steps
     raise ValueError(f"unknown command {name!r}")
 
@@ -140,7 +129,7 @@ def stop_focus(conn: sqlite3.Connection, now: float) -> bool:
 
 
 def _notify(title: str, body: str) -> list[str]:
-    return ["notify-send", "-a", "timetrack", title, body]
+    return actions.notification(title, body)
 
 
 def _run_db_cmd(conn: sqlite3.Connection, name: str, args: dict, now_ms: int, run: Runner) -> bool:
@@ -253,8 +242,8 @@ def _battery(power_dir: Path | None) -> tuple[int | None, bool | None]:
         return None, None
     for bat in sorted(power_dir.glob("BAT*")):
         try:
-            level = int((bat / "capacity").read_text().strip())
-            state = (bat / "status").read_text().strip()
+            level = int((bat / "capacity").read_text(encoding="utf-8").strip())
+            state = (bat / "status").read_text(encoding="utf-8").strip()
         except (OSError, ValueError):
             continue
         return level, state in ("Charging", "Full")
@@ -271,7 +260,7 @@ def _media(run: Runner) -> dict | None:
 
 
 def _volume(run: Runner) -> dict | None:
-    ok, out = run(["wpctl", "get-volume", SINK], None)
+    ok, out = run(["wpctl", "get-volume", actions.SINK], None)
     m = re.match(r"Volume: (\d+(?:\.\d+)?)(.*)", out)
     if not ok or not m:
         return None
@@ -283,8 +272,8 @@ def _screen(conn: sqlite3.Connection, drm_dir: Path | None) -> str | None:
     lit = []
     for out in sorted(drm_dir.glob("card*-*")) if drm_dir else []:
         try:
-            if (out / "status").read_text().strip() == "connected":
-                lit.append((out / "dpms").read_text().strip() == "On")
+            if (out / "status").read_text(encoding="utf-8").strip() == "connected":
+                lit.append((out / "dpms").read_text(encoding="utf-8").strip() == "On")
         except OSError:
             continue
     if not lit:
@@ -292,15 +281,18 @@ def _screen(conn: sqlite3.Connection, drm_dir: Path | None) -> str | None:
     return "on" if any(lit) else "off"
 
 
-def _locked_at(conn: sqlite3.Connection, now_ms: int, run: Runner) -> int | None:
+def _session_locked(run: Runner) -> bool | None:
+    ok, out = run(["loginctl", "show-session", "auto", "-p", "LockedHint", "--value"], None)
+    return {"yes": True, "no": False}.get(out.strip()) if ok else None
+
+
+def _locked_at(conn: sqlite3.Connection, now_ms: int, locked: bool | None) -> int | None:
     """When the session was locked, or first seen locked; None once it is open again."""
     at = _get(conn, "remote_locked_at")
-    ok, out = run(["loginctl", "show-session", "auto", "-p", "LockedHint", "--value"], None)
-    hint = out.strip() if ok else ""
-    if hint == "no" and at is not None:
+    if locked is False and at is not None:
         at = None
         _set(conn, "remote_locked_at", at)
-    elif hint == "yes" and at is None:
+    elif locked and at is None:
         at = now_ms
         _set(conn, "remote_locked_at", at)
     return at
@@ -311,7 +303,13 @@ def status(conn: sqlite3.Connection, now_ms: int, run: Runner | None = None,
            awake_since_ms: int | None = None) -> dict:
     """The snapshot's `laptop` object."""
     run = run or default_runner
-    level, charging = _battery(power_dir)
+    if platforms.WINDOWS:
+        from .. import windows
+        level, charging = windows.battery()
+        media, volume, locked = None, None, windows.is_locked()
+    else:
+        level, charging = _battery(power_dir)
+        media, volume, locked = _media(run), _volume(run), _session_locked(run)
     clip = _get(conn, "remote_clip")
     if not isinstance(clip, dict) or now_ms - int(clip.get("at") or 0) > CLIP_KEEP_MS:
         clip = None
@@ -319,9 +317,9 @@ def status(conn: sqlite3.Connection, now_ms: int, run: Runner | None = None,
         "battery": level,
         "charging": charging,
         "awake_since": awake_since_ms,
-        "media": _media(run),
-        "volume": _volume(run),
-        "locked_at": _locked_at(conn, now_ms, run),
+        "media": media,
+        "volume": volume,
+        "locked_at": _locked_at(conn, now_ms, locked),
         "screen": _screen(conn, drm_dir),
         "clipboard": clip,
         "last_cmd": _get(conn, "remote_last_cmd"),

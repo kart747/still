@@ -2,6 +2,9 @@
 # (create it with `timetrack config init`). Everything stays on this machine.
 
 collector:
+  # which desktop to read windows from: auto, niri, wlr (Sway, Hyprland, river, labwc, Wayfire),
+  # kde, gnome, x11 or windows
+  desktop: auto
   afk_timeout: 180            # seconds without input before you count as AFK
   flush_interval: 30          # seconds between DB flushes of the open session
   min_session_seconds: 1.0    # shorter sessions (title flicker, alt-tab) merge into the next one
@@ -16,7 +19,12 @@ day_start_hour: 4
 # with "[host/path]"; that is detected automatically. These rules are the fallback
 # for plain titles. `title` is matched against the title with the browser suffix
 # ("— Mozilla Firefox") removed. First match wins.
-browsers: ["firefox", "firefox-esr", "org.mozilla.firefox", "chromium", "google-chrome", "brave-browser", "zen"]
+browsers: ["firefox", "firefox-esr", "org.mozilla.firefox", "chromium", "google-chrome", "brave-browser", "zen",
+           # other names for them on X11, KDE, GNOME (snap and flatpak) and Windows
+           "firefox_firefox", "firefox-default", "navigator", "librewolf", "zen-browser", "app.zen_browser.zen",
+           "chromium-browser", "chromium_chromium", "org.chromium.chromium", "com.google.chrome",
+           "com.brave.browser", "microsoft-edge", "com.microsoft.edge", "vivaldi-stable", "vivaldi",
+           "chrome", "msedge", "brave", "opera"]
 site_rules:
   - {title: "(?i)#shorts\\b.* - YouTube$", site: "youtube.com/shorts"}
   - {title: "(?i)^YouTube Shorts|Shorts - YouTube$", site: "youtube.com/shorts"}
@@ -51,12 +59,18 @@ app_names:
   kitty: Terminal (kitty)
   org.gnome.Nautilus: Files
   firefox: Firefox
+  chrome: Chrome
+  msedge: Edge
+  windowsterminal: Terminal
+  explorer: Files
+  org.kde.dolphin: Files
+  org.kde.konsole: Terminal (Konsole)
 generic_app_ids: ["electron"]
 
 # Window titles matching these are stored as "[redacted]".
 redact:
   - {app: "(?i)keepassxc|bitwarden|1password"}
-  - {title: "(?i)private browsing"}
+  - {title: "(?i)private browsing|\\bincognito\\b|\\binprivate\\b"}
 
 phone:
   # Package -> friendly name (the S24's Samsung packages included).

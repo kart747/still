@@ -10,6 +10,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+import tzlocal
 
 from .. import config as cfgmod
 from ..sites import clean_title, is_short_form, label_for, project_for
@@ -25,8 +26,8 @@ def local_tz() -> ZoneInfo:
     if not name:
         try:
             name = str(Path("/etc/localtime").resolve()).split("zoneinfo/", 1)[1]
-        except (IndexError, OSError):
-            name = "UTC"
+        except (IndexError, OSError):                        # a copied file (Alpine), or Windows
+            name = tzlocal.get_localzone_name() or "UTC"
     return ZoneInfo(name)
 
 

@@ -18,6 +18,7 @@ def calls(tmp_path, monkeypatch):
 
     monkeypatch.setattr(service, "UNIT_DIR", tmp_path)
     monkeypatch.setattr(service, "_systemctl", systemctl)
+    monkeypatch.setattr(service, "has_systemd", lambda: True)
     return recorded
 
 
@@ -26,7 +27,7 @@ def test_install_phone_writes_relay_unit_and_removes_old(tmp_path, calls):
         (tmp_path / name).write_text("[Unit]\n")
     service.install(phone_timer=True)
     assert not any((tmp_path / name).exists() for name in OLD)
-    unit = (tmp_path / service.RELAY_UNIT).read_text()
+    unit = (tmp_path / service.RELAY_UNIT).read_text(encoding="utf-8")
     assert "-m timetrack relay" in unit
     for line in ("Restart=on-failure", "RestartSec=30", "After=network-online.target", "WantedBy=default.target"):
         assert line in unit

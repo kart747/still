@@ -29,7 +29,7 @@ RFC_TAG = bytes.fromhex("1ae10b594f09e26a7e902ecbd0600691")
 
 
 def load_cases():
-    return {c["name"]: c for c in json.loads(VECTORS.read_text())["cases"]}
+    return {c["name"]: c for c in json.loads(VECTORS.read_text(encoding="utf-8"))["cases"]}
 
 
 def case_aad(case):

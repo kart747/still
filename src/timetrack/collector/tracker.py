@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ..db import Session
-from .niri import Focus
+from .focus import Focus
 
 LOCKSCREEN = "lockscreen"
 
@@ -141,6 +141,8 @@ class Tracker:
 
     def _close(self, o: _Open, t: float) -> None:
         if t <= o.start:
+            if o.row_id is not None:        # flushed, then it turned out nobody was there: leave nothing behind
+                self.sink.update_end(o.row_id, o.start, False)
             return
         if o.row_id is None:
             self.sink.insert(self._session(o, t, open_=False))
