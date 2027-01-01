@@ -119,3 +119,14 @@ def test_no_focus_records_nothing():
     t.set_focus(20, FF)
     t.close(30)
     assert [(s[0], s[1]) for s in sink.spans()] == [(0, 10), (20, 30)]
+
+
+def test_a_window_that_appeared_after_the_user_left_is_not_counted():
+    tr, sink = make()
+    tr.set_focus(0, CODE)
+    tr.set_focus(100, FF)                # the title changed by itself
+    tr.flush(130)
+    tr.set_idle(50, True)                # nobody was there since before that
+    tr.close(200)
+    assert not any(s.open for s in sink.rows.values() if not s.afk)
+    assert [(a, b) for a, b, app, _, afk in sink.spans() if app == "firefox"] == [(100, 100), (100, 200)]
