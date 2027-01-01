@@ -66,8 +66,9 @@ def _install_shortcut(folder: Path, icons: Path, python: str | None) -> Path:
     script = ("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:STILL_LINK); "
               "$s.TargetPath = $env:STILL_EXE; $s.Arguments = '-m timetrack app'; "
               "$s.IconLocation = $env:STILL_ICON; $s.Save()")
-    if not windows.powershell(script, STILL_LINK=str(link), STILL_EXE=str(quiet if quiet.exists() else exe),
-                              STILL_ICON=str(icon)):
+    windows.powershell(script, STILL_LINK=str(link), STILL_EXE=str(quiet if quiet.exists() else exe),
+                       STILL_ICON=str(icon))
+    if not link.exists():
         raise RuntimeError(f"could not write {link}")
     return link
 

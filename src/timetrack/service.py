@@ -206,6 +206,7 @@ AUTOSTART_DIR = Path.home() / ".config/autostart"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 REPORT_TASK = "timetrack weekly report"
 COMMANDS = ("daemon", "relay")
+LOGS = {"daemon": "collector.log", "relay": "relay.log"}
 
 
 def _running(command: str) -> Running:
@@ -270,13 +271,14 @@ def _install_plain(phone: bool, report: bool) -> str:
         _start_at_login(command)
         _stop(command)                                   # so an update takes effect now
         flags = {"creationflags": subprocess.DETACHED_PROCESS} if WINDOWS else {"start_new_session": True}
-        subprocess.Popen(_argv(command), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, **flags)
+        cfgmod.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with open(cfgmod.DATA_DIR / LOGS[command], "a") as out:
+            subprocess.Popen(_argv(command), stdin=subprocess.DEVNULL, stdout=out, stderr=out, **flags)
     if report and WINDOWS:
         subprocess.run(["schtasks", "/Create", "/F", "/TN", REPORT_TASK, "/SC", "WEEKLY", "/D", "SUN", "/ST", "21:00",
                         "/TR", subprocess.list2cmdline([*_argv("report"), "--notify"])],
                        capture_output=True, check=False)
-    for _ in range(50):
+    for _ in range(200):                                 # a cold start on Windows takes a while
         if _running("daemon").pid():
             break
         time.sleep(0.1)
