@@ -1,96 +1,47 @@
-# Adding a desktop: other Linux desktops, or Windows
+# Desktops: what works, what was tested, and adding another
 
-Today the laptop side runs on Linux with niri. This page is for anyone who wants to add another one.
-Nothing below is built yet. One desktop per pull request is fine, and so is a part of one.
+What matters on Linux is the **desktop**, not the distribution. `platforms.py` finds out which one runs by
+looking at the process that owns the Wayland socket, and `collector/daemon.py` starts the matching backend.
 
-What matters on Linux is the **desktop**, not the distribution: still on niri should be the same on Ubuntu,
-Fedora or Arch.
-
-## What a desktop has to provide
-
-| Needed | Today | Where |
-| --- | --- | --- |
-| Focused window: app and title | niri's event stream | `collector/niri.py`, `niri_loop()` in `collector/daemon.py` |
-| Idle and back | `swayidle` | `swayidle_loop()` in `collector/daemon.py` |
-| Lock, unlock, sleep, wake | `swayidle`, plus an optional lock command | same, `lock_poll_loop()` |
-| Start at login | systemd user service | `service.py` |
-
-That is enough for tracking, and makes a good first pull request. These can come later, one by one:
-
-| Extra | Today |
-| --- | --- |
-| A playing video counts as active | `playerctl` |
-| Notifications | `notify-send` |
-| Phone remote: screen on/off, lock, sleep, volume, clipboard | `FIXED`, `VOLUME` and `status()` in `relay/remote.py` |
-| App launcher entry | `desktop.py` |
-
-Already independent of the desktop: the database, scoring, insights, dashboard, reports and encryption.
-
-## How it fits together
-
-`Tracker` (`collector/tracker.py`) does the counting and knows nothing about niri. Your code calls:
-
-```python
-tracker.set_focus(time.time(), Focus(app_id, title))   # or None when nothing is focused
-tracker.set_idle(t, True)                              # t = when the user was last active
-tracker.set_locked(t, True)
-tracker.suspend(t); tracker.wake(t)
-```
-
-Steps:
-
-1. Add `collector/<desktop>.py` that turns the desktop's events into `Focus` objects. Keep the parsing apart
-   from the connection, like `NiriState`, so it can be tested without that desktop.
-2. Add a loop next to `niri_loop()` that connects, reconnects when the desktop restarts, and hides private
-   windows with `should_redact()` the way `_focus()` does.
-3. Pick the right loop in `Collector.run()`. niri must keep working as it does now.
-4. Record real events into `tests/fixtures/` and replay them, as `tests/test_niri.py` does.
-   **Replace your own window titles with made-up ones first.**
-5. Add rules for app names that differ to `defaults/categories.yaml`.
-
-## Starting points per desktop
-
-These are pointers, not tested code. Check them against the current documentation.
-
-| Desktop | Focused window | Idle | Difficulty |
+| Kind | Desktops | Focused window | Idle, lock, sleep |
 | --- | --- | --- | --- |
-| Hyprland | event socket `.socket2.sock`, `activewindow` events | `swayidle` | easiest |
-| Sway | `swaymsg -t subscribe -m '["window"]'` | `swayidle` | easiest |
-| i3 | the same messages as Sway, through `i3-msg` | X11, see below | medium |
-| Other X11 desktops | `_NET_ACTIVE_WINDOW` on the root window | XScreenSaver idle time; `swayidle` is Wayland only | medium |
-| KDE Plasma (Wayland) | a KWin script that reports over D-Bus | try `swayidle` first | hard |
-| GNOME (Wayland) | needs a GNOME Shell extension | Mutter's idle monitor over D-Bus | hard |
+| `niri` | niri | its event stream | `swayidle` |
+| `wlr` | Sway, Hyprland, labwc, river, Wayfire | `wlr-foreign-toplevel` (`collector/wlr.py`) | `swayidle` |
+| `kde` | Plasma on Wayland | a KWin script, loaded while the collector runs (`extensions/kwin`) | `swayidle` |
+| `gnome` | GNOME 45+ on Wayland | a Shell extension (`extensions/gnome`) | Mutter and logind |
+| `x11` | i3, openbox, XFCE, Cinnamon, MATE, ... | `_NET_ACTIVE_WINDOW` (`collector/x11.py`) | XScreenSaver and logind |
+| `windows` | Windows 10 and 11 | `GetForegroundWindow` (`windows.py`) | `GetLastInputInfo` and the session's lock flag |
 
-KDE and GNOME are hard because Wayland apps can't ask for another app's window there.
+## Tested
 
-## Windows
+| | How | Not tried |
+| --- | --- | --- |
+| niri | real use | |
+| Sway 1.11, labwc 0.9, KWin 6.6, GNOME Shell 50 | the real compositor, headless: switching, renaming and closing windows, going idle | a real login, lock, sleep |
+| i3 4.25, openbox 3.6 | the same under Xvfb, and coming back from idle | the same |
+| Windows | Wine 10: windows, idle, clipboard, install, uninstall, the tests | **real Windows**: lock, sleep, notifications, the launcher, Store apps |
+| Hyprland, river, Wayfire | not run: they have the same protocol as Sway | everything |
+| The phone's screen, lock and volume buttons outside niri | not run | everything |
 
-| Needed | Windows API to look at |
-| --- | --- |
-| Focused window | `GetForegroundWindow`, `GetWindowText`, and the process name as the app |
-| Idle | `GetLastInputInfo` |
-| Lock and unlock | `WTSRegisterSessionNotification` |
-| Start at login | Task Scheduler, or the Startup folder |
+If you use one of these, please report how it goes: desktop and version, and whether switching windows, going
+idle, locking, sleeping and waking show up right in `timetrack today`.
 
-These parts of the current code would stop it on Windows, so they come first:
+## Not there yet
 
-- `relay/pairing.py` imports `fcntl`, which Windows doesn't have.
-- `Collector.run()` uses `loop.add_signal_handler()`, which asyncio doesn't support on Windows.
-- `insights/data.py` finds the time zone through `/etc/localtime`. Without it, it falls back to UTC, so days would
-  start at the wrong hour. Python on Windows also needs the `tzdata` package.
-- `niri_loop()` uses a Unix socket, and `niri.py` calls `os.getuid()`.
+- **COSMIC**: it has its own protocol for the active window.
+- **Windows**: the phone does not see the volume level or the playing title (the buttons are sent), and the
+  collector is not restarted if it crashes.
+- **Do Not Disturb during a focus session** works only with the noctalia shell.
+- **Without systemd** there is no weekly report timer.
 
-There may be more: none of this has been run on Windows.
+## Adding a desktop
 
-Suggested pull requests, in order:
-
-1. The dashboard opens on Windows with `timetrack demo` data.
-2. Focused window, idle and lock are recorded.
-3. It starts at login.
-4. Notifications, then the phone remote.
-
-## Before opening the pull request
-
-- `uv run pytest -q` passes on Linux too.
-- You used it for real on that desktop. Say which version, and what you did not test.
-- Try: switching windows, going idle, locking, sleeping and waking, and restarting the desktop.
+1. Write `collector/<kind>.py` with an async generator `events()` that yields a `Focus(app_id, title)`, or
+   `None` when nothing is focused, and raises `ConnectionError` when the desktop goes away. Keep the parsing
+   apart from the connection so that it can be tested without that desktop.
+2. Name it in `platforms.py` (`KINDS`, `compositor_kind`) and in `focus_events()` and `idle_source()` in
+   `collector/daemon.py`. Private windows are hidden there for every backend.
+3. Add its commands to `actions.py`.
+4. Add app names that differ to `defaults/categories.yaml` and `defaults/config.yaml`.
+5. Run `uv run pytest -q`, and use it for real. In the pull request say which version, and what you did not
+   test. **Replace your own window titles with made-up ones** in anything you record.
