@@ -18,6 +18,7 @@ def calls(tmp_path, monkeypatch):
 
     monkeypatch.setattr(service, "UNIT_DIR", tmp_path)
     monkeypatch.setattr(service, "_systemctl", systemctl)
+    monkeypatch.setattr(service, "has_systemd", lambda: True)
     return recorded
 
 

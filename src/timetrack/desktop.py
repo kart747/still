@@ -2,20 +2,32 @@
 
 from __future__ import annotations
 
+import os
 import shutil
+import struct
 import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+from . import config as cfgmod
+
+WINDOWS = sys.platform == "win32"
 NAME = "still"
 WM_CLASS = "timetrack"
 ICON = Path(__file__).parent / "dashboard" / "static" / "still.png"
 APPS_DIR = Path.home() / ".local/share/applications"
 ICONS_DIR = Path.home() / ".local/share/icons"
 PROFILE = Path.home() / ".local/share/timetrack/app-profile"     # its own chrome process, so --class sticks
-BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
+if WINDOWS:
+    APPS_DIR = Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs"
+    ICONS_DIR = cfgmod.DATA_DIR
+    PROFILE = cfgmod.DATA_DIR / "app-profile"
+BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "brave",
+            "microsoft-edge", "microsoft-edge-stable", "vivaldi", "vivaldi-stable")
+WINDOWS_BROWSERS = ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe",
+                    "BraveSoftware/Brave-Browser/Application/brave.exe")
 
 
 def desktop_entry(python: str, icon: Path) -> str:
@@ -27,6 +39,8 @@ def desktop_entry(python: str, icon: Path) -> str:
 
 def install(apps_dir: Path = APPS_DIR, icons_dir: Path = ICONS_DIR, python: str | None = None) -> Path:
     """Write the launcher (same file name as `install-launcher`, so it replaces that one) and the icon."""
+    if WINDOWS:
+        return _install_shortcut(apps_dir, icons_dir, python)
     icon = icons_dir / "hicolor/256x256/apps/timetrack.png"
     icon.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ICON, icon)
@@ -36,7 +50,32 @@ def install(apps_dir: Path = APPS_DIR, icons_dir: Path = ICONS_DIR, python: str 
     return entry
 
 
+def ico(png: bytes) -> bytes:
+    """A Windows icon file holding one 256x256 PNG."""
+    return struct.pack("<3H4B2H2I", 0, 1, 1, 0, 0, 0, 0, 1, 32, len(png), 22) + png
+
+
+def _install_shortcut(folder: Path, icons: Path, python: str | None) -> Path:
+    from . import windows
+    icons.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    icon, link = icons / "still.ico", folder / f"{NAME}.lnk"
+    icon.write_bytes(ico(ICON.read_bytes()))
+    exe = Path(python or sys.executable)
+    quiet = exe.with_name("pythonw.exe")
+    script = ("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:STILL_LINK); "
+              "$s.TargetPath = $env:STILL_EXE; $s.Arguments = '-m timetrack app'; "
+              "$s.IconLocation = $env:STILL_ICON; $s.Save()")
+    if not windows.powershell(script, STILL_LINK=str(link), STILL_EXE=str(quiet if quiet.exists() else exe),
+                              STILL_ICON=str(icon)):
+        raise RuntimeError(f"could not write {link}")
+    return link
+
+
 def find_chrome() -> str | None:
+    if WINDOWS:
+        roots = [os.environ[v] for v in ("ProgramFiles", "ProgramFiles(x86)", "LocalAppData") if os.environ.get(v)]
+        return next((str(p) for b in WINDOWS_BROWSERS for r in roots if (p := Path(r) / b).exists()), None)
     return next((p for p in map(shutil.which, BROWSERS) if p), None)
 
 
@@ -67,7 +106,8 @@ def app_port(demo: bool) -> int:
 def spawn(command: str, port: int, demo: bool) -> None:
     """Run `timetrack <command>` in the background; it outlives the window."""
     cmd = [sys.executable, "-m", "timetrack", *(["--demo"] if demo else []), command, "--port", str(port)]
-    subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
+    subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **flags)
 
 
 def open_app(port: int | None = None, demo: bool = False) -> str:
@@ -75,7 +115,7 @@ def open_app(port: int | None = None, demo: bool = False) -> str:
     port = port or app_port(demo)
     chrome = find_chrome()
     if not chrome:
-        raise RuntimeError("no google-chrome or chromium found on PATH")
+        raise RuntimeError("no chrome, chromium, edge or brave found")
     if not is_up(port):
         spawn("window", port, demo)
         if not wait_up(port):

@@ -1,13 +1,12 @@
 """`timetrack focus` and `timetrack later` against a throwaway database."""
 
-import subprocess
-
 import pytest
 from typer.testing import CliRunner
 
 from timetrack import config as cfgmod
 from timetrack import db
 from timetrack.cli import app
+from timetrack.relay import remote
 
 
 @pytest.fixture(autouse=True)
@@ -19,7 +18,7 @@ def conn(tmp_path, monkeypatch):
 @pytest.fixture
 def opened(monkeypatch):
     calls = []
-    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: calls.append(argv))
+    monkeypatch.setattr(remote, "default_runner", lambda argv, stdin=None: calls.append(argv))
     return calls
 
 
