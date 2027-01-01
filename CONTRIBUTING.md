@@ -16,7 +16,7 @@ You do not need to set up every part to work on one area.
 
 Nobody has started these, and each has a guide with the files to change and suggested first steps:
 
-- **Another Linux desktop or Windows:** [docs/adding-a-platform.md](docs/adding-a-platform.md). Hyprland and Sway are the easiest.
+- **Try still on your desktop, or add one (COSMIC):** [docs/adding-a-platform.md](docs/adding-a-platform.md) says what was never tried on a real machine.
 - **First-run setup that suggests what counts as productive:** [docs/ideas/first-run-setup.md](docs/ideas/first-run-setup.md).
 
 Comment on the matching issue before you start, so two people don't build the same thing.

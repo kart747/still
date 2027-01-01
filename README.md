@@ -3,7 +3,7 @@
 *The command, package and data folders are called `timetrack`.*
 
 Local-only screen-time tracker and "where am I wasting time?" insights for
-**niri (Wayland) on Linux + Android** (built and tested on Ubuntu with a Galaxy S24 Ultra). No cloud, no
+**Linux, Windows + Android** (built and used daily on Ubuntu with niri and a Galaxy S24 Ultra). No cloud, no
 telemetry: data lives in `~/.local/share/timetrack/timetrack.db`. The only
 network traffic is phone sync through the end-to-end encrypted relay (a Cloudflare
 Worker you deploy yourself, which only ever holds ciphertext), the legacy ADB link
@@ -19,9 +19,10 @@ The full dashboard (`timetrack dashboard`), with every chart:
 
 ![Insights tab: wins, warnings and suggestions (demo data)](docs/images/dashboard-insights.png)
 
-**Want it on Windows or another Linux desktop?** It is not available yet: today the laptop side runs only on
-Linux with niri. Many people asked, and help is welcome: [the guide](docs/adding-a-platform.md) lists what to
-change and where to start. More ideas to build are in [CONTRIBUTING.md](CONTRIBUTING.md#things-you-can-build).
+**Desktops:** niri, Sway, Hyprland, labwc, river, Wayfire, KDE Plasma, GNOME, anything on X11 (i3, XFCE,
+Cinnamon, MATE, ...) and Windows. Everything but niri is new: [what was tested, and what was
+not](docs/adding-a-platform.md). More ideas to build are in
+[CONTRIBUTING.md](CONTRIBUTING.md#things-you-can-build).
 
 Licence: [AGPL-3.0](LICENSE); bundled fonts and animations are listed in
 [`THIRD_PARTY.md`](THIRD_PARTY.md). Research and feature decisions: [`RESEARCH.md`](RESEARCH.md).
@@ -32,13 +33,23 @@ Licence: [AGPL-3.0](LICENSE); bundled fonts and animations are listed in
 git clone https://github.com/kart747/still.git && cd still
 uv sync                                  # creates .venv with pinned deps
 uv run timetrack config init             # copies config.yaml + categories.yaml to ~/.config/timetrack
-uv run timetrack install-service         # laptop collector, starts with the niri session
+uv run timetrack install-service         # laptop collector, starts when you log in
 uv run timetrack install-service --phone # same + phone sync through the relay (pair first, see below)
 uv run timetrack status                  # is it recording? what's the current session?
 ```
 
-Requirements: `swayidle` (AFK), `playerctl` (video counts as active).
-`sudo apt install swayidle playerctl` (add `adb` only for the legacy phone link).
+What your desktop needs (`playerctl` makes a playing video count as active):
+
+| Desktop | Install | Also |
+| --- | --- | --- |
+| niri, Sway, Hyprland, labwc, river, Wayfire, KDE | `swayidle playerctl wl-clipboard` | |
+| GNOME | `playerctl wl-clipboard` | log out and in once after `install-service`: it adds a small Shell extension |
+| X11 | `playerctl xclip`, and libXss (usually there) | |
+| Windows | [uv](https://docs.astral.sh/uv/) | the same commands in PowerShell |
+
+The desktop is found by itself; `collector.desktop` in `config.yaml` overrides it. On GNOME any program in
+your session can ask the extension for the focused window's title. Add `adb` only for the legacy phone link.
+On Windows the files are in `%APPDATA%\timetrack` (config) and `%LOCALAPPDATA%\timetrack` (data, logs).
 
 Uninstall: `uv run timetrack uninstall-service` (data is kept).
 
@@ -66,7 +77,7 @@ Uninstall: `uv run timetrack uninstall-service` (data is kept).
 
 ## How the laptop collector works
 
-- Reads `niri msg --json event-stream` over `$NIRI_SOCKET` (auto-reconnects,
+- On niri: reads `niri msg --json event-stream` over `$NIRI_SOCKET` (auto-reconnects,
   finds the new socket after a niri restart). A session = focused window
   `app_id` + title; a title change (switching tab/file) starts a new session.
   Sub-second flicker ("Mozilla Firefox" while a page loads) is merged away.
@@ -224,7 +235,7 @@ default `qwen3:4b-instruct-2507-q4_K_M`). Non-local Ollama URLs are refused.
 | symptom | check |
 |---|---|
 | nothing recorded | `systemctl --user status timetrack`; `journalctl --user -u timetrack -f` |
-| "no niri socket found" | service started outside the niri session; `systemctl --user show-environment \| grep NIRI` |
+| "no supported desktop found" | nothing is running that still can read (COSMIC, or a console); set `collector.desktop` in `config.yaml` if it is wrong |
 | AFK never triggers | `swayidle` installed? Something holding an idle inhibitor (`systemd-inhibit --list`, DMS *inhibit* toggle)? |
 | video time counted as AFK | `playerctl -a status` must show the player; set `collector.media_counts_as_active` |
 | lock not detected | `dms ipc call lock isLocked` should print `true` while locked |
