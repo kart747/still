@@ -9,7 +9,7 @@ import pytest
 
 from fake_relay import FakeRelay
 from timetrack import config as cfgmod
-from timetrack import db
+from timetrack import actions, db
 from timetrack.relay import box, pairing, remote
 from timetrack.window.server import FILES, make_server
 
@@ -145,7 +145,7 @@ def test_opens_only_received_files_by_id(web, tmp_path, monkeypatch):
     assert web.post("/api/chat/open", {"id": a["id"], "path": "/etc/passwd"})[0] == 200
     assert web.post("/api/chat/open", {"id": b["id"]})[0] == 404
     assert web.post("/api/chat/open", {"id": "1"})[0] == 400
-    assert ran == [["xdg-open", str(f)]]
+    assert ran == [actions.opening(str(f))]
 
 
 def test_the_demo_cannot_send(tmp_path, monkeypatch):
