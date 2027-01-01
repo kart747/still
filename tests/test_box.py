@@ -182,7 +182,8 @@ def test_a_busy_relay_is_retried_and_a_dead_one_leaves_nothing(world, monkeypatc
 def test_download_dir_follows_the_desktop_setting(tmp_path, monkeypatch):
     monkeypatch.setattr(cfgmod, "CONFIG_DIR", tmp_path / "timetrack")
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     assert box.download_dir({}) == tmp_path / "Downloads" / "still"
-    (tmp_path / "user-dirs.dirs").write_text('# x\nXDG_DOWNLOAD_DIR="$HOME/Téléchargements"\n')
+    (tmp_path / "user-dirs.dirs").write_text('# x\nXDG_DOWNLOAD_DIR="$HOME/Téléchargements"\n', encoding="utf-8")
     assert box.download_dir({}) == tmp_path / "Téléchargements" / "still"
     assert box.download_dir({"relay": {"download_dir": "~/in"}}) == tmp_path / "in"

@@ -1,6 +1,7 @@
 """`timetrack app` (a chrome --app window) and `timetrack install-app` (launcher + icon)."""
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,10 @@ from typer.testing import CliRunner
 from timetrack import desktop
 from timetrack.cli import app
 
+linux = pytest.mark.skipif(sys.platform == "win32", reason="XDG launcher")
 
+
+@linux
 def test_desktop_entry_is_named_still_and_runs_the_app_command():
     text = desktop.desktop_entry("/opt/py/bin/python", Path("/home/u/.local/share/icons/timetrack.png"))
     lines = text.splitlines()
@@ -20,6 +24,7 @@ def test_desktop_entry_is_named_still_and_runs_the_app_command():
     assert text.endswith("\n")
 
 
+@linux
 def test_install_writes_the_launcher_and_copies_the_icon(tmp_path):
     apps, icons = tmp_path / "applications", tmp_path / "icons"
     entry = desktop.install(apps, icons, python="/opt/py/bin/python")
@@ -31,6 +36,7 @@ def test_install_writes_the_launcher_and_copies_the_icon(tmp_path):
     assert f"Icon={icon}" in text and "Name=still" in text
 
 
+@linux
 def test_install_twice_overwrites(tmp_path):
     desktop.install(tmp_path / "a", tmp_path / "i", python="/one/python")
     entry = desktop.install(tmp_path / "a", tmp_path / "i", python="/two/python")
@@ -45,6 +51,7 @@ def test_chrome_command_is_an_app_window_with_its_own_class_and_profile(tmp_path
     assert f"--user-data-dir={tmp_path / 'profile'}" in cmd
 
 
+@linux
 def test_find_chrome_prefers_google_chrome(monkeypatch):
     found = {"google-chrome": "/usr/bin/google-chrome", "chromium": "/usr/bin/chromium"}
     monkeypatch.setattr(desktop.shutil, "which", lambda name: found.get(name))
@@ -99,8 +106,26 @@ def test_app_without_chrome_says_so(monkeypatch):
     assert out.exit_code == 1 and "chrome" in out.output.lower()
 
 
+@linux
 def test_install_app_command_writes_into_the_given_dirs(tmp_path):
     out = CliRunner().invoke(app, ["install-app", "--apps-dir", str(tmp_path / "a"), "--icons-dir", str(tmp_path / "i")])
     assert out.exit_code == 0, out.output
     assert (tmp_path / "a/timetrack.desktop").exists()
     assert (tmp_path / "i/hicolor/256x256/apps/timetrack.png").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows launcher")
+def test_windows_shortcut(tmp_path):
+    link = desktop.install(tmp_path / "menu", tmp_path / "icons")
+    assert link.name == "still.lnk" and link.exists() and (tmp_path / "icons/still.ico").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_windows_layer_answers():
+    from timetrack import windows
+    assert windows.idle_seconds() >= 0 and windows.unbiased_time() > 0
+    assert windows.active() is None or windows.active().app_id
+    windows.is_locked(), windows.video_playing(), windows.battery()
+    assert windows.run(["copy"], "h\u00e9llo \u2713\nline") == (True, "")
+    assert windows.run(["paste"]) == (True, "h\u00e9llo \u2713\nline")
+    assert windows.run(["no such thing"]) == (False, "")

@@ -1,11 +1,12 @@
 """Commands from the phone (relay /cmd/) and the laptop status in the snapshot. Nothing really runs."""
 
 import json
+import sys
 
 import pytest
 from fake_relay import FakeRelay
 
-from timetrack import db
+from timetrack import actions, db
 from timetrack.relay import crypto, pairing, remote
 
 MAILBOX = "ab" * 16
@@ -72,20 +73,20 @@ def test_send_text_copies_it_and_notifies(conn):
     remote.handle(conn, 1, cmd("send", {"text": "hello; rm -rf ~"}), NOW_MS, run)
     assert run.calls[0] == (["wl-copy"], "hello; rm -rf ~")
     assert run.calls[1][0][:3] == ["notify-send", "-a", "timetrack"]
-    assert all(c[0][0] != "xdg-open" for c in run.calls)
+    assert not any("open" in part for c in run.calls for part in c[0][:2])
 
 
 def test_send_link_also_opens_it(conn):
     run = Runner()
     remote.handle(conn, 1, cmd("send", {"text": " https://example.com/a?b=1 "}), NOW_MS, run)
-    assert (["xdg-open", "https://example.com/a?b=1"], None) in run.calls
+    assert (actions.opening("https://example.com/a?b=1"), None) in run.calls
 
 
 @pytest.mark.parametrize("text", ["javascript:alert(1)", "file:///etc/passwd", "-x https://a.b", "https://a.b c"])
 def test_send_never_opens_anything_but_a_plain_web_link(conn, text):
     run = Runner()
     remote.handle(conn, 1, cmd("send", {"text": text}), NOW_MS, run)
-    assert all(c[0][0] != "xdg-open" for c in run.calls)
+    assert not any("open" in part for c in run.calls for part in c[0][:2])
 
 
 @pytest.mark.parametrize("body", [
@@ -326,6 +327,7 @@ def test_old_media_and_volume_taps_do_not_replay(conn, name, args):
     assert remote.handle(conn, 2, cmd(name, args, sent_ms=NOW_MS - 5_000), NOW_MS, run) is True
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a shell script")
 def test_copying_does_not_wait_for_the_clipboard_owner(tmp_path, monkeypatch):
     """wl-copy leaves a child holding its output open for as long as the text is on the clipboard."""
     import time

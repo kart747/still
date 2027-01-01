@@ -14,6 +14,9 @@ from timetrack.relay import pairing
 from timetrack.relay.client import RelayAuthError, RelayError
 from timetrack.relay.crypto import b64u
 
+# on Windows the folder in the user profile is what keeps others out
+posix = pytest.mark.skipif(os.name == "nt", reason="file modes")
+
 URL = "https://relay.example"
 OLD_ID = "ab" * 16
 TOKEN = "Ab0_-" * 8 + "xyz"                         # 43 base64url characters
@@ -122,6 +125,7 @@ def test_save_load_roundtrip():
     assert yaml.safe_load(pairing.RELAY_FILE.read_text())["key"] == b64u(config().key)
 
 
+@posix
 @pytest.mark.parametrize("old_mode", [None, 0o644])
 def test_save_is_private(old_mode):
     if old_mode:
@@ -137,6 +141,7 @@ def test_save_is_private(old_mode):
     assert list(pairing.RELAY_FILE.parent.iterdir()) == [pairing.RELAY_FILE]
 
 
+@posix
 def test_file_is_private_before_any_content_is_written(monkeypatch):
     """No window in which the secrets sit in a readable file."""
     modes = []
@@ -242,7 +247,7 @@ def test_pair_new_moves_quarantine_aside(conn):
     (quarantine / "3.bin").write_bytes(b"three")
     (quarantine / "5.bin").write_bytes(b"five")
     pairing.pair(None, None, True, FakeRelayServer(), conn=conn)
-    assert sorted(str(p.relative_to(quarantine)) for p in quarantine.rglob("*.bin")) == [
+    assert sorted(p.relative_to(quarantine).as_posix() for p in quarantine.rglob("*.bin")) == [
         f"{OLD_ID}/3.bin", f"{OLD_ID}/5.bin", f"{'cd' * 16}/1.bin"]
     assert (quarantine / OLD_ID / "3.bin").read_bytes() == b"three"
 
@@ -340,7 +345,7 @@ def test_pair_command_shows_qr_and_uri_and_saves_png(cli):
     assert "enroll-secret" not in result.output
     png = cfgmod.DATA_DIR / "pair.png"
     assert png.read_bytes().startswith(b"\x89PNG")
-    assert stat.S_IMODE(png.stat().st_mode) == 0o600
+    assert os.name == "nt" or stat.S_IMODE(png.stat().st_mode) == 0o600
 
 
 def test_pair_command_says_when_new_settings_are_ignored(cli):
