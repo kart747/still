@@ -8,7 +8,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "niri_events.jsonl"
 
 
 def events():
-    return [json.loads(line) for line in FIXTURE.read_text().splitlines() if line.strip()]
+    return [json.loads(line) for line in FIXTURE.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def test_snapshot_sets_focus_from_is_focused():

@@ -169,7 +169,7 @@ def test_a_new_install_without_any_data_works_everywhere(tmp_path, monkeypatch):
     last = data.today(CFG)
     a = engine.analyze(conn, last - timedelta(days=6), last, CFG, history_days=60)
     assert [c.title for c in a.cards] == ["No data yet"]
-    assert "No data yet" in report.build(conn, last, out_dir=tmp_path / "r").read_text()
+    assert "No data yet" in report.build(conn, last, out_dir=tmp_path / "r").read_text(encoding="utf-8")
     r = CliRunner().invoke(cli.app, ["insights"])
     assert r.exit_code == 0 and "No data yet" in r.output
 

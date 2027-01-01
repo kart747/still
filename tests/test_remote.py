@@ -338,4 +338,4 @@ def test_copying_does_not_wait_for_the_clipboard_owner(tmp_path, monkeypatch):
     start = time.monotonic()
     assert REAL_RUNNER(["wl-copy"], "hi") == (True, "")
     assert time.monotonic() - start < 2
-    assert (tmp_path / "got").read_text() == "hi"
+    assert (tmp_path / "got").read_text(encoding="utf-8") == "hi"
