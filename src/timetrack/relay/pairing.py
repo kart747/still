@@ -6,7 +6,6 @@ Both hold the data key. Error messages name fields but never quote values.
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import re
@@ -21,7 +20,7 @@ import httpx
 import yaml
 
 from .. import config as cfgmod
-from .. import db
+from .. import db, locks
 from .client import RelayAuthError, RelayClient, RelayError
 from .crypto import b64u, unb64u
 
@@ -46,7 +45,7 @@ class RelayConfig:
 def load() -> RelayConfig | None:
     """The saved pairing, None if there is none. ValueError if the file is unusable."""
     try:
-        text = RELAY_FILE.read_text()
+        text = RELAY_FILE.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
     try:
@@ -159,13 +158,8 @@ def progress_lock(name: str = "relay.lock"):
 
     Receiving files uses a lock of its own (`name`), so a long download never holds up a sync.
     """
-    cfgmod.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    with open(cfgmod.DATA_DIR / name, "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+    with locks.held(cfgmod.DATA_DIR / name):
+        yield
 
 
 def _delete_mailbox(client: RelayClient) -> None:
