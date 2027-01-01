@@ -1,4 +1,4 @@
-"""KDE and GNOME over D-Bus.
+"""KDE and GNOME over D-Bus, and lock and sleep from logind.
 
 On Wayland neither desktop tells an app about other windows, so a small script runs inside the
 desktop: a KWin script loaded on the spot, or a GNOME Shell extension (see `install_gnome_extension`).
@@ -10,7 +10,7 @@ import ast
 import asyncio
 import shutil
 import subprocess
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
 from .focus import Focus
@@ -128,6 +128,39 @@ class GnomeIdle:
         ms, = await _call(self.bus, "org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core",
                           "org.gnome.Mutter.IdleMonitor", "GetIdletime")
         return ms / 1000
+
+
+async def logind_events(emit: Callable[[str], Awaitable[None]]) -> None:
+    """Calls emit() with lock, unlock, sleep and wake. Returns only by raising."""
+    bus = await _connect(system=True)
+    queue: asyncio.Queue = asyncio.Queue()
+    try:
+        session, = await _call(bus, "org.freedesktop.login1", "/org/freedesktop/login1",
+                               "org.freedesktop.login1.Manager", "GetSession", "s", "auto")
+
+        def on_message(msg) -> None:
+            if msg.member == "PrepareForSleep":
+                queue.put_nowait("sleep" if msg.body[0] else "wake")
+            elif msg.member == "PropertiesChanged" and "LockedHint" in msg.body[1]:
+                queue.put_nowait("lock" if msg.body[1]["LockedHint"].value else "unlock")
+
+        bus.add_message_handler(on_message)
+        await _match(bus, "type='signal',sender='org.freedesktop.login1',member='PrepareForSleep'")
+        await _match(bus, "type='signal',sender='org.freedesktop.login1',member='PropertiesChanged',"
+                          f"path='{session}'")
+        locked, = await _call(bus, "org.freedesktop.login1", session, "org.freedesktop.DBus.Properties", "Get",
+                              "ss", "org.freedesktop.login1.Session", "LockedHint")
+        await emit("lock" if locked.value else "unlock")
+        closed = asyncio.ensure_future(bus.wait_for_disconnect())
+        while True:
+            word = asyncio.ensure_future(queue.get())
+            await asyncio.wait({word, closed}, return_when=asyncio.FIRST_COMPLETED)
+            if not word.done():
+                word.cancel()
+                raise ConnectionError("logind connection lost")
+            await emit(word.result())
+    finally:
+        bus.disconnect()
 
 
 def install_gnome_extension(home: Path | None = None, run=subprocess.run) -> Path:
