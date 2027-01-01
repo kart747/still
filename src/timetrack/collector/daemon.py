@@ -1,30 +1,36 @@
 """The laptop collector daemon (asyncio, event driven).
 
 Inputs:
-  * niri IPC event stream (focused window app_id + title), auto-reconnecting
-  * swayidle (ext-idle-notify): idle/resume, plus logind lock/unlock and sleep/wake
+  * the desktop's focused window (app_id + title), auto-reconnecting; one backend per kind of
+    desktop, see platforms.py
+  * swayidle (ext-idle-notify): idle/resume, plus logind lock/unlock and sleep/wake. Where it does
+    not work (X11, GNOME, Windows) the idle time is polled and logind or Windows asked for the lock
   * optional lock poll command (DMS: `dms ipc call lock isLocked`)
   * playerctl, consulted only when idle fires, so a playing video in the
     focused app counts as active
   * a 5 s tick that flushes the open session and detects suspend by comparing
-    wall-clock time with CLOCK_MONOTONIC (which stops during suspend)
+    wall-clock time with a clock that stops during suspend
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
+import contextlib
+import inspect
 import logging
 import shutil
 import signal
 import time
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 
+from .. import actions, db, platforms
 from .. import config as cfgmod
-from .. import db
 from ..categories import Categorizer
+from ..locks import Running
 from ..sites import extract_site, is_short_form, label_for, should_redact
 from .dnd import FocusDnd
-from .niri import Focus, NiriState, socket_path
+from .focus import Focus
 from .nudges import Current, Nudger
 from .tracker import Tracker
 
@@ -34,6 +40,36 @@ TICK = 5.0
 SUSPEND_GAP = 30.0
 MEDIA_POLL = 15.0
 LIMIT_CHECK = 300.0
+IDLE_POLL = 2.0
+
+
+def focus_events(kind: str) -> AsyncIterator[Focus | None]:
+    """The backend for one of platforms.KINDS."""
+    if kind == "niri":
+        from .niri import events
+    elif kind == "wlr":
+        from .wlr import events
+    elif kind == "kde":
+        from .dbus import kde_events as events
+    elif kind == "gnome":
+        from .dbus import gnome_events as events
+    elif kind == "x11":
+        from .x11 import events
+    else:
+        from .win import events
+    return events()
+
+
+def idle_source(kind: str) -> Callable:
+    """Returns the seconds since the last input (GNOME's has to be awaited)."""
+    if kind == "gnome":
+        from .dbus import GnomeIdle
+        return GnomeIdle()
+    if kind == "windows":
+        from ..windows import idle_seconds
+        return idle_seconds
+    from .x11 import display
+    return lambda: display().idle_seconds()
 
 
 class DbSink:
@@ -87,7 +123,8 @@ class Collector:
         self.lock_cmd = c.get("lock_poll_command") or ""
         self.lock_interval = float(c.get("lock_poll_interval", 10))
         self.conn = conn
-        self.state = NiriState()
+        self.desktop: str | None = None
+        self._input: asyncio.Task | None = None
         self.tracker = Tracker(DbSink(conn, Categorizer(), self.cfg),
                                min_session=float(c["min_session_seconds"]),
                                flush_interval=float(c["flush_interval"]))
@@ -99,7 +136,7 @@ class Collector:
                              break_after_minutes=float(n.get("break_after_minutes", 90)),
                              downtime=tuple(dt) if dt else None)
         self.recap_hour = n.get("recap_hour", 22)
-        self.nudges_on = bool(n.get("enabled", True)) and bool(shutil.which("notify-send"))
+        self.nudges_on = bool(n.get("enabled", True)) and actions.can_notify()
         focus_cfg = self.cfg.get("focus") or {}
         self.dnd = FocusDnd(conn, enabled=bool(focus_cfg.get("laptop_dnd", True)) and bool(shutil.which("noctalia")))
         self.nudger.dnd_held = lambda: self.dnd.held
@@ -109,8 +146,11 @@ class Collector:
     # ---- nudges -----------------------------------------------------------
     def _notify(self, title: str, body: str, urgent: bool = False) -> None:
         log.info("nudge: %s — %s", title, body)
-        argv = ["notify-send", "-a", "timetrack", *(["-u", "critical"] if urgent else []), title, body]
-        asyncio.get_running_loop().create_task(_run(*argv))
+        argv = actions.notification(title, body, urgent)
+        if argv[0] == "windows":
+            asyncio.get_running_loop().run_in_executor(None, actions.run, argv)
+        else:
+            asyncio.get_running_loop().create_task(_run(*argv))
 
     def _current(self) -> Current | None:
         cur = self.tracker.cur
@@ -141,41 +181,52 @@ class Collector:
             df = data.load(self.conn, *data.day_bounds(day, self.cfg), cfg=self.cfg)
             self.nudger.check_limits(day, limit_usage(df, self.cfg))
 
-    # ---- niri -----------------------------------------------------------
-    def _focus(self) -> Focus | None:
-        f = self.state.focus
+    # ---- focused window --------------------------------------------------
+    def _seen(self, f: Focus | None) -> Focus | None:
         if f and should_redact(f.app_id, f.title, self.cfg):
             return Focus(f.app_id, "[redacted]")
         return f
 
-    async def niri_loop(self) -> None:
+    async def focus_loop(self) -> None:
         backoff = 1.0
         while not self._stop.is_set():
-            path = socket_path()
             try:
-                if not path:
-                    raise ConnectionError("no niri socket found")
-                reader, writer = await asyncio.open_unix_connection(path, limit=16 * 2**20)
-                writer.write(b'"EventStream"\n')
-                await writer.drain()
-                reply = json.loads(await reader.readline())
-                if "Ok" not in reply:
-                    raise ConnectionError(f"niri refused event stream: {reply}")
-                log.info("connected to niri at %s", path)
-                backoff = 1.0
-                while line := await reader.readline():
-                    self.state.apply(json.loads(line))
-                    self.tracker.set_focus(time.time(), self._focus())
-                raise ConnectionError("niri closed the event stream")
-            except (OSError, ConnectionError, ValueError) as e:
-                log.warning("niri: %s; reconnecting in %.0fs", e, backoff)
-                self.state = NiriState()
+                kind = platforms.detect(self.cfg["collector"].get("desktop", "auto"))
+                if kind is None:
+                    raise ConnectionError("no supported desktop found")
+                await self._use_desktop(kind)
+                async with contextlib.aclosing(focus_events(kind)) as events:
+                    async for focus in events:
+                        backoff = 1.0
+                        self.tracker.set_focus(time.time(), self._seen(focus))
+                raise ConnectionError("no more events")
+            except Exception as e:                               # noqa: BLE001 (tracking must go on)
+                log.warning("%s: %s; reconnecting in %.0fs", self.desktop or "desktop", e, backoff)
                 self.tracker.set_focus(time.time(), None)
                 try:
                     await asyncio.wait_for(self._stop.wait(), backoff)
                 except TimeoutError:
                     pass
                 backoff = min(backoff * 2, 30.0)
+
+    async def _use_desktop(self, kind: str) -> None:
+        """Start the idle and lock watchers that work on this desktop; they outlive a reconnect."""
+        if kind == self.desktop:
+            return
+        log.info("desktop: %s", kind)
+        await self._stop_input()
+        self.desktop = self.tracker.source = kind
+        self._cancel_watch()
+        self.tracker.set_idle(time.time(), False)                # the old watcher can't say "resume" any more
+        loops = ([self.swayidle_loop()] if kind in platforms.SWAYIDLE_KINDS else
+                 [self.idle_poll_loop(kind), self.win_lock_loop() if kind == "windows" else self.logind_loop()])
+        self._input = asyncio.gather(*loops)
+
+    async def _stop_input(self) -> None:
+        if self._input:
+            self._input.cancel()
+            await asyncio.gather(self._input, return_exceptions=True)
+            self._input = None
 
     def _maybe_recap(self, now: float, hour: int) -> None:
         """Once a day at recap_hour: score, top distraction and short-form so far."""
@@ -200,7 +251,12 @@ class Collector:
 
     # ---- idle / lock / sleep -------------------------------------------
     async def _media_playing(self) -> bool:
-        if not self.media_active or not shutil.which("playerctl") or not self.tracker.focus:
+        if not self.media_active or not self.tracker.focus:
+            return False
+        if self.desktop == "windows":
+            from ..windows import video_playing
+            return video_playing()
+        if not shutil.which("playerctl"):
             return False
         out = await _run("playerctl", "-a", "metadata", "--format", "{{playerName}}\t{{status}}")
         app = self.tracker.focus.app_id
@@ -219,7 +275,8 @@ class Collector:
             self._watching.cancel()
             self._watching = None
 
-    async def on_swayidle(self, word: str) -> None:
+    async def on_input(self, word: str) -> None:
+        """idle, resume, lock, unlock, sleep or wake, from whichever watcher runs here."""
         now = time.time()
         if word == "idle":
             if await self._media_playing():
@@ -241,11 +298,11 @@ class Collector:
             self.tracker.flush(now)
         elif word == "wake":
             self.tracker.wake(now)
-        log.info("swayidle: %s", word)
+        log.info("input: %s", word)
 
     async def swayidle_loop(self) -> None:
         if not shutil.which("swayidle"):
-            log.error("swayidle not installed: AFK detection disabled (sudo apt install swayidle)")
+            log.error("swayidle not installed: AFK detection disabled (install the swayidle package)")
             return
         t = int(self.afk_timeout)
         cmd = ["swayidle", "-w", "timeout", str(t), "echo idle", "resume", "echo resume",
@@ -256,13 +313,48 @@ class Collector:
                 *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
             try:
                 while line := await proc.stdout.readline():
-                    await self.on_swayidle(line.decode().strip())
+                    await self.on_input(line.decode().strip())
             finally:
                 if proc.returncode is None:
                     proc.terminate()
                     await proc.wait()
             log.warning("swayidle exited (%s); restarting in 5s", proc.returncode)
             await asyncio.sleep(5)
+
+    async def idle_poll_loop(self, kind: str) -> None:
+        source, idle, warned = idle_source(kind), False, False
+        while True:
+            try:
+                seconds = source()
+                if inspect.isawaitable(seconds):
+                    seconds = await seconds
+            except Exception as e:                               # noqa: BLE001
+                if not warned:
+                    log.error("idle time: %s; AFK detection is off until it answers", e)
+                warned, seconds = True, 0.0
+            else:
+                warned = False
+            if (seconds >= self.afk_timeout) != idle:
+                idle = not idle
+                await self.on_input("idle" if idle else "resume")
+            await asyncio.sleep(IDLE_POLL)
+
+    async def logind_loop(self) -> None:
+        from .dbus import logind_events
+        while True:
+            try:
+                await logind_events(self.on_input)
+            except Exception as e:                               # noqa: BLE001
+                log.warning("logind: %s; lock and sleep are not seen; trying again in 60s", e)
+            await asyncio.sleep(60)
+
+    async def win_lock_loop(self) -> None:
+        from ..windows import is_locked
+        while True:
+            locked = is_locked()
+            if locked is not None and locked != self.tracker.locked:
+                await self.on_input("lock" if locked else "unlock")
+            await asyncio.sleep(IDLE_POLL)
 
     async def lock_poll_loop(self) -> None:
         if not self.lock_cmd or not shutil.which(self.lock_cmd.split()[0]):
@@ -278,13 +370,13 @@ class Collector:
 
     # ---- tick: flush + suspend detection --------------------------------
     async def tick_loop(self) -> None:
-        last_wall, last_mono = time.time(), time.monotonic()
+        last_wall, last_mono = time.time(), platforms.awake_clock()
         while not self._stop.is_set():
             try:
                 await asyncio.wait_for(self._stop.wait(), TICK)
             except TimeoutError:
                 pass
-            wall, mono = time.time(), time.monotonic()
+            wall, mono = time.time(), platforms.awake_clock()
             gap = (wall - last_wall) - (mono - last_mono)
             if gap > SUSPEND_GAP and not self.tracker.suspended and self.tracker.last_wake < last_wall:
                 log.info("clock jumped %.0fs (suspend) -> not counting that time", gap)
@@ -307,19 +399,27 @@ class Collector:
     async def run(self) -> None:
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, self._stop.set)
+            if platforms.WINDOWS:                                # asyncio has no signal handlers there
+                signal.signal(sig, lambda *_: loop.call_soon_threadsafe(self._stop.set))
+            else:
+                loop.add_signal_handler(sig, self._stop.set)
         tasks = [asyncio.create_task(c) for c in
-                 (self.niri_loop(), self.swayidle_loop(), self.lock_poll_loop(), self.tick_loop())]
+                 (self.focus_loop(), self.lock_poll_loop(), self.tick_loop())]
         await self._stop.wait()
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await self._stop_input()
         self.tracker.close(time.time())
         log.info("stopped")
 
 
 def main(db_file=None) -> None:
-    conn = db.connect(db_file or cfgmod.db_path())
+    file = Path(db_file or cfgmod.db_path())
+    running = Running(file.parent, f"{file.stem}-collector")
+    if not running.claim():
+        raise SystemExit("the collector is already running")
+    conn = db.connect(file)
     n = db.close_dangling(conn)
     if n:
         log.info("closed %d dangling session(s) from a previous run", n)
