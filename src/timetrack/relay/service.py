@@ -20,8 +20,8 @@ from pathlib import Path
 
 import websockets
 
+from .. import actions, db
 from .. import config as cfgmod
-from .. import db
 from ..phone.ingest import IngestError, ingest_text
 from . import box, pairing, remote
 from .client import RelayClient, RelayError
@@ -299,7 +299,7 @@ def alerts(conn: sqlite3.Connection, cfg: dict, now: float, awake_since: float |
 
 def notify_send(title: str, body: str) -> None:
     try:
-        subprocess.run(["notify-send", "-a", "timetrack", title, body], check=False, timeout=10)
+        actions.run(actions.notification(title, body))
     except (OSError, subprocess.SubprocessError) as e:
         log.warning("could not show a notification: %s", e)
 

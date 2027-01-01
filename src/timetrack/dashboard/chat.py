@@ -7,7 +7,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from timetrack import db
+from timetrack import actions, db
 from timetrack.insights import data
 from timetrack.relay import box, pairing, remote
 from timetrack.relay.client import RelayClient, RelayError
@@ -78,7 +78,7 @@ def _history(st, connect, client_factory) -> None:
                 buttons = st.columns(2)
                 if r["path"] and Path(r["path"]).exists():
                     if buttons[0].button("Open", key=f"chat_open_{r['id']}"):
-                        remote.default_runner(["xdg-open", r["path"]])
+                        remote.default_runner(actions.opening(r["path"]))
                 elif r["kind"] == "text" and remote._LINK.fullmatch(r["body"].strip()):
                     buttons[0].link_button("Open link", r["body"].strip())
                 if buttons[1].button("Remove", key=f"chat_remove_{r['id']}"):

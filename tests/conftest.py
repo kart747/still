@@ -28,6 +28,13 @@ def _no_real_remote_commands(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _on_niri(monkeypatch):
+    """The commands tested are niri's, whatever desktop the tests run on."""
+    from timetrack import actions
+    monkeypatch.setattr(actions, "kind", lambda: "niri")
+
+
+@pytest.fixture(autouse=True)
 def _no_real_dnd(monkeypatch):
     """The desktop's Do Not Disturb must never be touched by tests."""
     from timetrack.collector import dnd

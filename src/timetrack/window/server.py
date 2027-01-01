@@ -17,8 +17,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .. import actions, db
 from .. import config as cfgmod
-from .. import db
 from ..categories import Categorizer, add_rule, recategorize
 from ..dashboard import chat, later
 from ..insights import data
@@ -203,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
                 row = conn.execute("SELECT path FROM chat WHERE id = ? AND kind = 'file'", (self._id(),)).fetchone()
                 if row is None or not row["path"] or not Path(row["path"]).exists():
                     raise Refused(404, "that file is gone")
-                remote.default_runner(["xdg-open", row["path"]])
+                remote.default_runner(actions.opening(row["path"]))
             elif path in ("/api/chat/text", "/api/chat/file"):
                 if self.server.demo:
                     raise Refused(403, "sending is off in the demo")
