@@ -47,7 +47,7 @@ MAX_BYTES = 64 * 2**20
 
 def token(create: bool = False) -> str | None:
     if TOKEN_FILE.exists():
-        return TOKEN_FILE.read_text().strip()
+        return TOKEN_FILE.read_text(encoding="utf-8").strip()
     if not create:
         return None
     TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)

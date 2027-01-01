@@ -30,7 +30,7 @@ from timetrack.theme import SCORE_NAMES, plotly_layout, score_color
 DEMO = "--demo" in sys.argv
 HERE = Path(__file__).parent
 st.set_page_config(page_title="still", page_icon=str(HERE / "static" / "still.png"), layout="wide")
-st.markdown(f"<style>{(HERE / 'style.css').read_text()}</style>", unsafe_allow_html=True)
+st.markdown(f"<style>{(HERE / 'style.css').read_text(encoding="utf-8")}</style>", unsafe_allow_html=True)
 
 
 def conn():

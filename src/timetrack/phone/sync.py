@@ -49,7 +49,7 @@ def sync_adb(conn: sqlite3.Connection, cfg: dict | None = None, save_raw: Path |
     serial = adb.connect(pcfg.get("adb_serial", ""))
     text, now = adb.dump_usagestats(serial)
     if save_raw:
-        save_raw.write_text(text)
+        save_raw.write_text(text, encoding="utf-8")
     events = dumpsys.parse_events(text)
     sessions = dumpsys.build_sessions(events, now=now, ignore=pcfg.get("ignore", []))
     res = _store(conn, sessions, dumpsys.phone_events(events), cfg)
@@ -64,7 +64,7 @@ def sync_adb(conn: sqlite3.Connection, cfg: dict | None = None, save_raw: Path |
 def import_dump(conn: sqlite3.Connection, path: Path, cfg: dict | None = None) -> Result:
     """Import a saved `dumpsys usagestats` text file."""
     cfg = cfg or cfgmod.config()
-    events = dumpsys.parse_events(Path(path).read_text(errors="replace"))
+    events = dumpsys.parse_events(Path(path).read_text(encoding="utf-8", errors="replace"))
     sessions = dumpsys.build_sessions(events, ignore=cfg.get("phone", {}).get("ignore", []))
     return _store(conn, sessions, dumpsys.phone_events(events), cfg)
 
