@@ -127,14 +127,33 @@ def install_launcher():
 
 
 @app.command("app")
-def app_cmd(port: Annotated[int, typer.Option("--port", help="Dashboard port")] = 8501):
-    """Open the dashboard in its own app window (chrome --app); starts the dashboard if it is not running."""
+def app_cmd(port: Annotated[int | None, typer.Option("--port", help="Port of the app's local server")] = None):
+    """Open still in its own window (chrome --app); starts its local server if it is not running."""
     from . import desktop
     try:
         console.print(f"opened [bold]{desktop.open_app(port, _state['demo'])}[/] as an app window")
     except RuntimeError as e:
         console.print(f"[red]{e}[/]")
         raise typer.Exit(1)
+
+
+@app.command("window")
+def window_cmd(port: Annotated[int | None, typer.Option("--port")] = None):
+    """Run the app window's local server (localhost only). `timetrack app` starts it for you."""
+    from . import desktop
+    from .window.server import make_server
+    try:
+        server = make_server(port or desktop.app_port(_state["demo"]), _state["demo"])
+    except OSError as e:
+        console.print(f"[red]could not start:[/] {e}")
+        raise typer.Exit(1)
+    console.print(f"still: [bold]http://127.0.0.1:{server.server_address[1]}[/]  (Ctrl+C to stop)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
 
 
 @app.command("install-app")

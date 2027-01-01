@@ -9,6 +9,12 @@ network traffic is phone sync through the end-to-end encrypted relay (a Cloudfla
 Worker you deploy yourself, which only ever holds ciphertext), the legacy ADB link
 if you use it, and (optionally) Ollama on localhost. The laptop opens no listening port.
 
+![The app: today as one number and one line (demo data)](docs/images/app-today.png)
+
+![The app: the week as seven bars (demo data)](docs/images/app-week.png)
+
+The full dashboard (`timetrack dashboard`), with every chart:
+
 ![Dashboard overview: screen time, top time sinks and categories (demo data)](docs/images/dashboard-overview.png)
 
 ![Insights tab: wins, warnings and suggestions (demo data)](docs/images/dashboard-insights.png)
@@ -44,7 +50,7 @@ Uninstall: `uv run timetrack uninstall-service` (data is kept).
 | `timetrack top --by app\|site\|category -d 30` | ranked time sinks with % change |
 | `timetrack insights [-d 7] [--llm]` | insight cards, suggestions, deep work, goals, heatmap |
 | `timetrack dashboard` | Streamlit dashboard on http://127.0.0.1:8501 (localhost only, Streamlit telemetry off) |
-| `timetrack app` | Open the dashboard as its own app window (chrome `--app`); starts the dashboard if it is down |
+| `timetrack app` | Open still in its own window (chrome `--app`): today, your apps, the week (with goals, slip hours and unsorted apps under "details"), focus sessions, later and chat. It never opens the Streamlit dashboard. Local server on http://127.0.0.1:8502, localhost only |
 | `timetrack install-app` | Add **still** to the app launcher with its icon (writes `~/.local/share/applications/timetrack.desktop`, replacing `install-launcher`'s) |
 | `timetrack report [--llm]` | weekly markdown + PNGs in `~/.local/share/timetrack/reports/YYYY-Www/` |
 | `timetrack uncategorized` / `recategorize` | find unclassified time; re-apply rules to history |
@@ -56,7 +62,7 @@ Uninstall: `uv run timetrack uninstall-service` (data is kept).
 | `timetrack export out.csv\|out.json -d 30` | raw sessions |
 | `timetrack focus [50]` / `--stop` / `--status` | focus session: notification when a distracting app gets focus, summary at the end |
 | `timetrack bar [--format text]` | one-line status (waybar-style JSON) for your panel |
-| `timetrack demo` then `timetrack --demo dashboard` | 30 days of fake data in a separate DB, to see every graph |
+| `timetrack demo` then `timetrack --demo app` or `timetrack --demo dashboard` | 30 days of fake data in a separate DB, to see every screen |
 
 ## How the laptop collector works
 
@@ -161,7 +167,7 @@ shows. Wire format: [`protocol/README.md`](protocol/README.md).
 
 - **Phone:** the **CHAT** tab. Type and send, or tap **+** for photos and files. From any other app,
   Share → **Send to laptop**.
-- **Laptop:** the dashboard's **Chat** tab, or `timetrack send photo.jpg` / `timetrack send some text`.
+- **Laptop:** the **Chat** tab in the app or the dashboard, or `timetrack send photo.jpg` / `timetrack send some text`.
 - **Where it lands:** files in `Downloads/still` on both (`relay.download_dir` in `config.yaml` changes the
   laptop's). Text to the laptop is copied there, and a link opens; text to the phone is a notification
   with *Copy*, and is in the chat.
@@ -241,4 +247,4 @@ TIMETRACK_DB=/tmp/x.db uv run timetrack …   # any command against another DB
 
 Layout: `collector/` (niri, tracker state machine, daemon) · `phone/` (dumpsys,
 aw-android, adb, sync) · `categories.py` · `sites.py` · `db.py` · `insights/`
-(data, metrics, engine, llm) · `cli.py` · `dashboard/app.py` · `report.py` · `demo.py`.
+(data, metrics, engine, llm) · `cli.py` · `dashboard/app.py` · `window/` (the app window: view, server, page) · `report.py` · `demo.py`.

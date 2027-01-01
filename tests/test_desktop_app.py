@@ -67,7 +67,7 @@ def popen(monkeypatch):
     return calls
 
 
-def test_app_with_a_running_dashboard_just_opens_the_window(popen, monkeypatch):
+def test_app_with_a_running_server_just_opens_the_window(popen, monkeypatch):
     monkeypatch.setattr(desktop, "is_up", lambda port: True)
     out = CliRunner().invoke(app, ["app", "--port", "8123"])
     assert out.exit_code == 0, out.output
@@ -75,7 +75,7 @@ def test_app_with_a_running_dashboard_just_opens_the_window(popen, monkeypatch):
     assert "--app=http://127.0.0.1:8123" in popen[0][0]
 
 
-def test_app_starts_the_dashboard_first_when_it_is_down(popen, monkeypatch):
+def test_app_starts_its_server_first_when_it_is_down(popen, monkeypatch):
     state = {"up": False}
     monkeypatch.setattr(desktop, "is_up", lambda port: state["up"])
 
@@ -86,9 +86,9 @@ def test_app_starts_the_dashboard_first_when_it_is_down(popen, monkeypatch):
     monkeypatch.setattr(desktop, "wait_up", wait)
     out = CliRunner().invoke(app, ["--demo", "app"])
     assert out.exit_code == 0, out.output
-    dash, chrome = popen
-    assert dash[0][1:5] == ["-m", "timetrack", "--demo", "dashboard"] and "--port" in dash[0]
-    assert dash[1]["start_new_session"] is True          # outlives the app window
+    server, chrome = popen
+    assert server[0][1:] == ["-m", "timetrack", "--demo", "window", "--port", "8512"]
+    assert server[1]["start_new_session"] is True          # outlives the app window
     assert chrome[0][0] == "/usr/bin/google-chrome"
 
 
